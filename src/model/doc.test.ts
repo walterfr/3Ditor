@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, resetPage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -62,6 +62,30 @@ describe('árvore sem perdas', () => {
     const [p1, p2] = doc2.pages[0].children;
     split(doc2, p1, origin); split(doc2, p2, origin);
     expect('error' in snapTo(doc2, [doc2.nodes[p1].children![0]], doc2.nodes[p2].children![0], 'after')).toBe(true);
+  });
+
+  it('mover página leva o texto ou o deixa no ar, sem mudar a ordem', () => {
+    const doc = createDoc();
+    const before = toMarkdown(doc);
+    const [p1, p2] = doc.pages;
+    const at = vec(1, 2, 3);
+    ok(movePage(doc, p1.id, { pos: at }, true, () => origin));
+    expect(p1.pose).toEqual({ pos: at });
+    expect(p1.children.every((id) => doc.nodes[id].anchored)).toBe(true);
+
+    split(doc, p2.children[0], origin); // filhos soltos + parágrafo ancorado
+    ok(movePage(doc, p2.id, 'shelf', false, (id) => vec(id.length, 7, 0)));
+    expect(p2.pose).toEqual({ shelf: 1 });
+    const anchoredLeft = Object.values(doc.nodes).filter((n) => n.pageId === p2.id && n.anchored);
+    expect(anchoredLeft).toHaveLength(0);
+    expect(doc.nodes[p2.children[1]].pos).toEqual(vec(36, 7, 0)); // posição atual (posOf)
+    expect(toMarkdown(doc)).toBe(before);
+
+    ok(movePage(doc, p1.id, 'shelf', true, () => origin));
+    expect(p1.pose).toEqual({ shelf: 2 }); // ordem de chegada
+    ok(restorePage(doc, p1.id));
+    expect(p1.pose).toBeUndefined();
+    expect('error' in restorePage(doc, p1.id)).toBe(true);
   });
 
   it('aplicar ordem espacial reordena e mantém separadores na posição', () => {

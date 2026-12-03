@@ -20,7 +20,9 @@ export interface TextNode {
   scale: number;
 }
 
-export interface Page { id: string; title: string; children: string[] }
+/** Página tirada do layout: solta onde foi largada (`pos`) ou na prateleira (`shelf` = ordem de chegada). */
+export type PagePose = { pos: Vec3 } | { shelf: number };
+export interface Page { id: string; title: string; children: string[]; pose?: PagePose }
 export interface Doc { pages: Page[]; nodes: Record<string, TextNode> }
 
 export type Result = { select: string[]; msg?: string } | { error: string };
@@ -219,6 +221,34 @@ export function editText(doc: Doc, id: string, text: string): Result {
 export function moveTo(doc: Doc, ids: string[], pos: (id: string) => Vec3): Result {
   ids.forEach((id) => Object.assign(doc.nodes[id], { anchored: false, pos: pos(id) }));
   return { select: ids };
+}
+
+/**
+ * Tira a página do layout (para a prateleira ou para `pose.pos`). `keepText` = o texto ancorado vai junto;
+ * senão fica solto no ar onde está (`posOf`), ainda pertencendo à página (a ordem do texto não muda).
+ */
+export function movePage(doc: Doc, pageId: string, pose: { pos: Vec3 } | 'shelf', keepText: boolean, posOf: PosOf): Result {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page) return { error: 'Página inexistente.' };
+  if (!keepText) {
+    const loosen = (id: string) => {
+      const n = doc.nodes[id];
+      if (n.anchored) Object.assign(n, { anchored: false, pos: posOf(id) });
+      n.children?.forEach(loosen);
+    };
+    page.children.forEach(loosen);
+  }
+  const shelf = Math.max(0, ...doc.pages.map((p) => (p.pose && 'shelf' in p.pose ? p.pose.shelf : 0))) + 1;
+  page.pose = pose === 'shelf' ? { shelf } : pose;
+  return { select: [], msg: `${pose === 'shelf' ? 'Página na prateleira' : 'Página movida'}${keepText ? '' : ' (texto ficou no ar)'}. Dois cliques no título a devolvem.` };
+}
+
+/** Devolve a página ao layout (pilha / lado a lado / cascata). */
+export function restorePage(doc: Doc, pageId: string): Result {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page?.pose) return { error: 'A página já está no lugar.' };
+  delete page.pose;
+  return { select: [], msg: 'Página de volta ao lugar.' };
 }
 
 export function setScale(doc: Doc, ids: string[], scale: number): Result {

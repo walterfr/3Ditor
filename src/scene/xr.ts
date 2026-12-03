@@ -3,7 +3,7 @@
 // A interface HTML continua visível por cima da câmera via dom-overlay (celular Android/Chrome).
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
-import { cancelDrag, dragTo, grab, release } from './interaction';
+import { cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
 import { belowPage, drag } from './view';
 import { panelPress, setPanelVisible, startEdit, togglePanelMode } from './xr-panel';
 import { actions } from '../app';
@@ -89,7 +89,12 @@ export async function initXR() {
       return raycaster.setFromXRController(controller).ray;
     };
     controller.addEventListener('selectstart', () => {
-      if (held && held !== controller) { cancelDrag(); pairGap = gap(); return; }
+      if (held && held !== controller) {
+        if (isPageDrag()) return leavePageText(); // outra mão segura o texto: a folha sai sem ele
+        cancelDrag();
+        pairGap = gap();
+        return;
+      }
       if (held || panelPress(ray())) return;
       held = controller;
       grab(ray());

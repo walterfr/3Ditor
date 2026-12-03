@@ -12,7 +12,8 @@ type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
 /** obj = grupo do cartão (pose + alvo de clique; moldura e textos são desenhados em lote); é ele que se move. */
 interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode }
-interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler }
+/** `scale` = escala alvo (prateleira encolhe); o texto ancorado escala junto. */
+export interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler; scale: number }
 
 export const blocks = new Map<string, BlockView>();
 const pages = new Map<string, PageView>();
@@ -55,7 +56,7 @@ export function sync(d: Doc, v: View) {
         new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }),
       );
       content.add(mesh);
-      pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler() };
+      pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler(), scale: 1 };
       pages.set(p.id, pv);
     }
     const key = `${p.title}|${v.dark}`;
@@ -78,7 +79,7 @@ export function sync(d: Doc, v: View) {
     bv.node = node;
     const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}`;
     if (bv.key !== key) restyle(bv, key, sel.has(id));
-    bv.obj.scale.setScalar(node.scale);
+    bv.obj.scale.setScalar(node.scale * (node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1));
     targetOf(node, bv.target);
     if (!drag.ids.has(id)) bv.animating = true;
   }
@@ -153,7 +154,7 @@ function disposeMesh(mesh: PlaneMesh) {
 function targetOf(node: TextNode, out: THREE.Vector3): THREE.Vector3 {
   const pv = node.anchored && pages.get(node.pageId);
   if (!pv) return out.set(node.pos.x, node.pos.y, node.pos.z);
-  return out.copy(flowPos.get(node.id) ?? node.offset).applyEuler(pv.targetRot).add(pv.target);
+  return out.copy(flowPos.get(node.id) ?? node.offset).multiplyScalar(pv.scale).applyEuler(pv.targetRot).add(pv.target);
 }
 
 // ---------- fluxo: ancorados se dispõem na página pela ordem do texto ----------
@@ -214,7 +215,7 @@ export function updateDrop() {
   const order = visibleIds(doc);
   for (const [pageId, pv] of pages) {
     const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
-    const local = lead.obj.position.clone().sub(pv.target).applyEuler(inv);
+    const local = lead.obj.position.clone().sub(pv.target).applyEuler(inv).divideScalar(pv.scale);
     if (Math.abs(local.x) > 3.6 || local.y > 4.3 || local.y < -4.6 || Math.abs(local.z) > 1.2) continue;
     const flow = flowItems(pageId, order);
     let index = flow.findIndex((id) => flowPos.has(id) && spatialCompare(local, flowPos.get(id)!) < 0);
@@ -321,7 +322,7 @@ export function belowPage() {
   const lead = drag.id && blocks.get(drag.id);
   if (!lead) return false;
   for (const pv of pages.values()) {
-    const local = lead.obj.position.clone().sub(pv.target).applyEuler(new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z));
+    const local = lead.obj.position.clone().sub(pv.target).applyEuler(new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z)).divideScalar(pv.scale);
     if (Math.abs(local.x) < 3.6 && local.y < -4.6 && local.y > -14 && Math.abs(local.z) < 1.2) return true;
   }
   return false;
@@ -343,7 +344,47 @@ function layoutPages() {
       pv.target.set(0, -idx * 8.8 + 1.5, 0);
       pv.targetRot.set(0, 0, 0);
     }
+    pv.scale = 1;
   });
+  // Páginas tiradas do layout: soltas onde foram largadas, ou na prateleira (coluna à esquerda, menores).
+  const free = doc.pages.filter((p) => !p.pose).map((p) => pages.get(p.id)!.target.x);
+  const shelfX = Math.min(0, ...free) - 3.2 - SHELF_SCALE * 3.2 - 0.8;
+  const shelved = doc.pages.filter((p) => p.pose && 'shelf' in p.pose).sort((a, b) => shelfOf(a) - shelfOf(b));
+  for (const p of doc.pages) {
+    const pv = pages.get(p.id)!;
+    if (!p.pose) continue;
+    pv.targetRot.set(0, 0, 0);
+    if ('pos' in p.pose) pv.target.set(p.pose.pos.x, p.pose.pos.y, p.pose.pos.z);
+    else {
+      pv.target.set(shelfX, 2.4 - shelved.indexOf(p) * (8 * SHELF_SCALE + 0.4), 0);
+      pv.scale = SHELF_SCALE;
+    }
+  }
+}
+const SHELF_SCALE = 0.6;
+const shelfOf = (p: Doc['pages'][number]) => (p.pose && 'shelf' in p.pose ? p.pose.shelf : 0);
+
+// ---------- páginas agarradas pela faixa do título ----------
+
+const HANDLE = 0.6; // altura (unidades da página) da faixa do título, no topo; o resto da página gira a câmera
+const pageRaycaster = new THREE.Raycaster();
+/** Página cuja faixa do título o raio atinge (a mais próxima), ou null. */
+export function pageHandleAt(ray: THREE.Ray): string | null {
+  pageRaycaster.ray.copy(ray);
+  const meshes = [...pages.values()].map((pv) => pv.mesh);
+  for (const hit of pageRaycaster.intersectObjects(meshes, false)) {
+    if (hit.object.worldToLocal(hit.point.clone()).y > 4 - HANDLE) return [...pages].find(([, pv]) => pv.mesh === hit.object)![0];
+  }
+  return null;
+}
+export const pageView = (id: string) => pages.get(id);
+/** Texto ancorado da página acompanha o novo alvo dela (arraste levando o texto). */
+export function followPage(id: string) {
+  for (const b of blocks.values()) {
+    if (!b.node.anchored || b.node.pageId !== id) continue;
+    targetOf(b.node, b.target);
+    b.animating = true;
+  }
 }
 
 export function tick() {
@@ -359,6 +400,7 @@ export function tick() {
   }
   for (const pv of pages.values()) {
     pv.mesh.position.lerp(pv.target, 0.09);
+    pv.mesh.scale.setScalar(THREE.MathUtils.lerp(pv.mesh.scale.x, pv.scale, 0.09));
     const r = pv.mesh.rotation;
     r.set(THREE.MathUtils.lerp(r.x, pv.targetRot.x, 0.09), THREE.MathUtils.lerp(r.y, pv.targetRot.y, 0.09), THREE.MathUtils.lerp(r.z, pv.targetRot.z, 0.09));
   }
@@ -432,7 +474,7 @@ export function nearestPage(pos: Vec3): { pageId: string; offset: Vec3 } {
   for (const e of pages) if (!best || e[1].mesh.position.distanceTo(p) < best[1].mesh.position.distanceTo(p)) best = e;
   const [pageId, pv] = best!;
   const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
-  const rel = p.sub(pv.mesh.position).applyEuler(inv);
+  const rel = p.sub(pv.mesh.position).applyEuler(inv).divideScalar(pv.scale);
   return { pageId, offset: vec(THREE.MathUtils.clamp(rel.x, -2.2, 2.2), THREE.MathUtils.clamp(rel.y, -3.2, 2.8), 0.15) };
 }
 
