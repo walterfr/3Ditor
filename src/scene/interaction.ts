@@ -1,8 +1,8 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { blocks, clearSnap, drag, hitTargets, updateDrop } from './view';
-import { actions, store } from '../app';
+import { blocks, clearSnap, drag, followPage, hitTargets, pageHandleAt, pageView, updateDrop } from './view';
+import { actions, posOf, store } from '../app';
 import { syncSliders } from '../ui/hud';
 import { editInline } from '../ui/modal';
 
@@ -25,11 +25,16 @@ function aim(e: { clientX: number; clientY: number }) {
 // Entrada única: mouse/toque e controle/mão XR viram o mesmo "agarrar → mover raio → soltar".
 // Posições do arraste são locais ao grupo `content` (que em AR tem escala/posição próprias).
 
-/** Agarra o bloco atingido pelo raio (ou limpa a seleção). Dois toques rápidos = Quebrar. */
-export function grab(ray: THREE.Ray, additive = false) {
+/**
+ * Agarra o bloco atingido pelo raio, ou a página pela faixa do título, ou limpa a seleção.
+ * Dois toques rápidos = Quebrar (bloco) / devolver ao layout (página). `leaveText`: a página sai sem o texto.
+ */
+export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   raycaster.ray.copy(ray);
   const hit = raycaster.intersectObjects(hitTargets(), false)[0];
   const sel = store.view.selection;
+  const page = hit ? null : pageHandleAt(ray);
+  if (page) return grabPage(page, !leaveText);
   if (!hit) {
     if (!additive) actions.select([]);
     return;
@@ -68,8 +73,9 @@ export function grab(ray: THREE.Ray, additive = false) {
   startZ = mesh.position.z;
 }
 
-/** Leva o bloco agarrado para onde o raio cruza o plano de arraste. */
+/** Leva o bloco (ou a página) agarrado para onde o raio cruza o plano de arraste. */
 export function dragTo(ray: THREE.Ray) {
+  if (pageDrag.id) return dragPage(ray);
   const b = drag.id && blocks.get(drag.id);
   const p = new THREE.Vector3();
   if (!b || !ray.intersectPlane(plane, p)) return;
@@ -84,13 +90,78 @@ export function dragTo(ray: THREE.Ray) {
   syncSliders();
 }
 
+// ---------- página agarrada pela faixa do título ----------
+// Devagar = leva o texto ancorado junto. Alt (mouse), a outra mão (XR) ou um puxão rápido = a folha sai
+// por baixo e o texto fica no ar. Ao soltar: para a esquerda → prateleira; para a direita → fica onde caiu.
+
+const pageDrag = { id: null as string | null, keepText: true, moved: false, start: new THREE.Vector3() };
+const pageTrail: { p: THREE.Vector3; t: number }[] = [];
+// ponytail: limiar fixo por modo (acima do impacto de blocos); calibrar no Quest.
+const YANK_SPEED = () => (renderer.xr.isPresenting ? 1 : 50); // AR: m/s; tela: unidades/s
+let lastPage = { id: '', t: 0 };
+export const isPageDrag = () => !!pageDrag.id;
+/** A partir de agora a página sai sem o texto (o texto fica onde está). */
+export function leavePageText() { pageDrag.keepText = false; }
+
+function grabPage(id: string, keepText: boolean) {
+  const now = performance.now();
+  if (lastPage.id === id && now - lastPage.t < 320) {
+    lastPage = { id: '', t: 0 };
+    actions.restorePage(id);
+    return;
+  }
+  lastPage = { id, t: now };
+  const pv = pageView(id)!;
+  Object.assign(pageDrag, { id, keepText, moved: false });
+  pageDrag.start.copy(pv.target);
+  pageTrail.length = 0;
+  controls.enabled = false;
+  const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  plane.setFromNormalAndCoplanarPoint(eye.getWorldDirection(new THREE.Vector3()).negate(), pv.mesh.getWorldPosition(new THREE.Vector3()));
+  const p = new THREE.Vector3();
+  raycaster.ray.intersectPlane(plane, p);
+  grabOffset.copy(pv.target).sub(content.worldToLocal(p));
+}
+
+function dragPage(ray: THREE.Ray) {
+  const pv = pageView(pageDrag.id!);
+  const p = new THREE.Vector3();
+  if (!pv || !ray.intersectPlane(plane, p)) return;
+  content.worldToLocal(p).add(grabOffset);
+  if (!pageDrag.moved && Math.hypot(p.x - pv.target.x, p.y - pv.target.y) < 0.05) return;
+  pv.target.x = p.x;
+  pv.target.y = p.y;
+  pageDrag.moved = true;
+  const now = performance.now();
+  pageTrail.push({ p: pv.target.clone(), t: now });
+  while (pageTrail.length > 2 && now - pageTrail[1].t > 80) pageTrail.shift();
+  const [a, b] = [pageTrail[0], pageTrail.at(-1)!];
+  const dt = (b.t - a.t) / 1000;
+  if (pageDrag.keepText && dt > 0.005 && (b.p.distanceTo(a.p) * content.scale.x) / dt >= YANK_SPEED()) leavePageText();
+  if (pageDrag.keepText) followPage(pageDrag.id!);
+}
+
+function releasePage() {
+  const id = pageDrag.id!;
+  const pv = pageView(id);
+  pageDrag.id = null;
+  controls.enabled = true;
+  if (!pv || !pageDrag.moved) return;
+  const at = pv.target;
+  // Texto deixado no ar fica onde está indo agora (alvo), não no meio da animação, e um pouco à frente:
+  // a página seguinte vem para o mesmo lugar e os textos se sobreporiam.
+  const where = (s: string) => { const b = blocks.get(s); return b ? { x: b.target.x, y: b.target.y, z: b.target.z + 0.8 } : posOf(s); };
+  actions.movePage(id, at.x < pageDrag.start.x ? 'shelf' : { pos: { x: at.x, y: at.y, z: at.z } }, pageDrag.keepText, where);
+}
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
-  grab(aim(e), e.shiftKey);
+  grab(aim(e), e.shiftKey, e.altKey);
   startY = e.clientY;
 });
 
 addEventListener('pointermove', (e) => {
+  if (pageDrag.id) return dragTo(aim(e));
   const b = drag.id && blocks.get(drag.id);
   if (!b) return;
   if (!e.shiftKey) {
@@ -116,6 +187,11 @@ addEventListener('pointerup', () => release());
 
 /** Desiste do arraste em curso: blocos voltam para onde estavam, sem commit. */
 export function cancelDrag() {
+  if (pageDrag.id) {
+    pageView(pageDrag.id)?.target.copy(pageDrag.start);
+    followPage(pageDrag.id);
+    pageDrag.id = null;
+  }
   for (const [s, start] of starts) blocks.get(s)?.obj.position.copy(start);
   Object.assign(drag, { id: null, ids: new Set(), moved: false, drop: null });
   clearSnap();
@@ -124,6 +200,7 @@ export function cancelDrag() {
 
 /** Solta: um commit para todos os blocos arrastados (`discard` = excluí-los, também desfazível). */
 export function release(discard = false) {
+  if (pageDrag.id) return releasePage();
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
   const { moved, drop, snap } = drag;

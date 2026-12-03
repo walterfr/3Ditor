@@ -44,6 +44,8 @@ describe('persistência', () => {
   it('serialize → parseSave preserva documento e preferências', () => {
     const doc = createDoc();
     split(doc, doc.pages[1].children[0], vec());
+    doc.pages[0].pose = { shelf: 1 };
+    doc.pages[2].pose = { pos: vec(4, 1, -2) };
     const back = parseSave(serialize(doc, { ...DEFAULT_VIEW, layout: 'side', dark: false }));
     expect(back.doc).toEqual(doc);
     expect(back.prefs).toEqual({ layout: 'side', dark: false });
@@ -59,5 +61,8 @@ describe('persistência', () => {
     const doc2 = createDoc();
     doc2.nodes[doc2.pages[0].children[0]].offset = { x: 0, y: NaN, z: 0 };
     expect(() => parseSave(JSON.stringify({ version: 1, doc: doc2 }))).toThrow(/malformado/);
+    const doc3 = createDoc();
+    (doc3.pages[0] as { pose?: unknown }).pose = { pos: { x: 1 } };
+    expect(() => parseSave(serialize(doc3, DEFAULT_VIEW))).toThrow(/posição de página/);
   });
 });

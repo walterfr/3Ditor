@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, place, regroup, remove, resetPage, setScale, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, setScale, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -57,6 +57,18 @@ export const actions = {
     return r;
   },
   snap: (ids: string[], target: string, side: 'before' | 'after') => run((d) => snapTo(d, ids, target, side)),
+  /** Tira a página do layout; se era a da frente, a seguinte (ainda no layout) passa a ser a ativa. */
+  movePage: (id: string, pose: { pos: Vec3 } | 'shelf', keepText: boolean, where: (id: string) => Vec3) => {
+    const idx = store.doc.pages.findIndex((p) => p.id === id);
+    const r = run((d) => movePage(d, id, pose, keepText, where));
+    const n = store.doc.pages.length;
+    if ('error' in r || idx !== store.view.activePage) return;
+    for (let k = 1; k < n; k++) {
+      const j = (idx + k) % n;
+      if (!store.doc.pages[j].pose) return store.setView({ activePage: j });
+    }
+  },
+  restorePage: (id: string) => run((d) => restorePage(d, id)),
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
   moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */

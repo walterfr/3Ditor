@@ -4,7 +4,7 @@
 // Resultado no console, num aviso e em window.xrTestReport.
 // ponytail: roda dentro da própria página; para CI, levar a mesma sequência para Playwright.
 import { content, renderer } from './setup';
-import { blocks } from './view';
+import { blocks, pageView } from './view';
 import { actions, posOf, store, toast } from '../app';
 import { visibleIds } from '../model/doc';
 import { isEditing, isGestureMode, panelButtonPos, panelVisible } from './xr-panel';
@@ -140,6 +140,18 @@ export async function runXRSelfTest(remote: Remote) {
     await pinch(R, 0);
     await wait(300);
     actions.undo();
+    actions.undo();
+
+    // Página pela faixa do título: devagar para a direita → fica onde caiu, levando o texto.
+    const front = store.doc.pages[store.view.activePage];
+    const handle = pageView(front.id)!.mesh.localToWorld(new THREE.Vector3(1.5, 3.75, 0));
+    await aimAt(R, handle);
+    await pinch(R, 1);
+    for (let i = 1; i <= 4; i++) { await aimAt(R, { x: handle.x + i * 0.05, y: handle.y, z: handle.z }); await wait(150); }
+    await pinch(R, 0);
+    await wait(300);
+    const moved = store.doc.pages.find((p) => p.id === front.id)!;
+    check('página arrastada pelo título sai do layout levando o texto', !!moved.pose && moved.children.every((c) => store.doc.nodes[c].anchored));
     actions.undo();
 
     // Mãos: pinça seleciona; palma para cima alterna painel A ↔ só gestos C.

@@ -42,6 +42,8 @@ export function parseSave(json: string): SaveFile {
 
   for (const p of doc.pages) {
     if (!p || !isStr(p.id) || !isStr(p.title) || !isIds(p.children)) fail('página malformada');
+    const pose = p.pose as Record<string, unknown> | undefined;
+    if (pose !== undefined && !(pose && (isVec(pose.pos) || Number.isFinite(pose.shelf)))) fail('posição de página malformada');
     p.children.forEach((id) => visit(id, null, p.id));
   }
   if (seen.size !== Object.keys(doc.nodes).length) fail('há nós soltos fora da árvore');
