@@ -1,0 +1,151 @@
+// Barra superior, inspetor espacial e barra de ações.
+import { LEVELS } from '../model/levels';
+import { siblingsOf, type Doc } from '../model/doc';
+import type { Layout, View } from '../store/store';
+import { parseSave, serialize } from '../store/persistence';
+import { actions, download, posOf, store, toast } from '../app';
+import { blocks, drag, flyTo, preview } from '../scene/view';
+
+const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
+const on = (id: string, fn: (e: Event) => void, ev = 'click') => $(id).addEventListener(ev, fn);
+
+const CAMERA: Record<Layout, [[number, number, number], [number, number, number]]> = {
+  stack: [[0, 1.4, 11.5], [0, 0.2, 0]],
+  side: [[0, 1.2, 16.5], [0, 0, 0]],
+  cascade: [[0, -2.5, 16], [0, -3.5, 0]],
+};
+const fly = ([p, l]: [[number, number, number], [number, number, number]]) =>
+  flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] });
+
+export function initHud() {
+  for (const mode of ['stack', 'side', 'cascade'] as const) {
+    on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode]); });
+  }
+  const turn = (d: number) => {
+    const n = store.doc.pages.length;
+    store.setView({ activePage: (store.view.activePage + d + n) % n });
+  };
+  on('btn-prev-page', () => turn(-1));
+  on('btn-next-page', () => turn(1));
+
+  on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]]));
+  on('btn-cam-reset', () => fly(CAMERA.stack));
+  on('btn-cam-focus', () => {
+    const [id] = store.view.selection;
+    if (!id) return toast('Selecione um bloco para focar.');
+    const p = posOf(id);
+    flyTo({ x: p.x, y: p.y + 0.3, z: p.z + 5.2 }, p);
+  });
+  on('btn-depth-focus', () => store.setView({ depthFocus: !store.view.depthFocus }));
+  on('btn-theme-toggle', () => store.setView({ dark: !store.view.dark }));
+
+  on('btn-undo', actions.undo);
+  on('btn-redo', actions.redo);
+  on('btn-export-json', () => {
+    download('texto-espacial.json', serialize(store.doc, store.view), 'application/json');
+    toast('Projeto baixado como .json.');
+  });
+  on('btn-import-json', () => $('input-import-json').click());
+  on('input-import-json', async (e) => {
+    const input = e.target as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    try {
+      const { doc, prefs } = parseSave(await file.text());
+      store.replace(doc);
+      store.setView({ ...prefs, activePage: 0 });
+      toast(`Projeto "${file.name}" aberto. Ctrl+Z desfaz.`);
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  }, 'change');
+
+  // Inspetor: 'input' = prévia no mesh; 'change' = commit
+  for (const axis of ['x', 'y', 'z'] as const) {
+    on(`slider-${axis}`, (e) => {
+      const [id] = store.view.selection;
+      const v = parseFloat((e.target as HTMLInputElement).value);
+      if (id) preview(id, (m) => (m.position[axis] = v));
+      $(`val-${axis}`).textContent = v.toFixed(2);
+    }, 'input');
+    on(`slider-${axis}`, () => {
+      const [id] = store.view.selection;
+      const b = id && blocks.get(id);
+      if (b) actions.moveTo([id], () => ({ ...b.mesh.position }));
+    }, 'change');
+  }
+  on('slider-scale', (e) => {
+    const v = parseFloat((e.target as HTMLInputElement).value);
+    store.view.selection.forEach((id) => preview(id, (m) => m.scale.setScalar(v)));
+    $('val-scale').textContent = `${v.toFixed(2)}x`;
+  }, 'input');
+  on('slider-scale', (e) => actions.setScale(parseFloat((e.target as HTMLInputElement).value)), 'change');
+
+  on('btn-bring-front', () => actions.setZ(2.2));
+  on('btn-send-back', () => actions.setZ(-4.5));
+  on('btn-anchor-page', actions.anchor);
+
+  on('btn-split', actions.split);
+  on('btn-regroup', actions.regroup);
+  on('btn-merge', actions.merge);
+  on('btn-spatial-order', actions.spatialOrder);
+  on('btn-delete-block', actions.remove);
+
+  const collapsible = (btn: string, body: string) => on(btn, (e) => {
+    const hidden = $(body).classList.toggle('hidden');
+    (e.currentTarget as HTMLElement).textContent = hidden ? '+' : '−';
+  });
+  collapsible('btn-toggle-inspector', 'inspector-body');
+  collapsible('btn-toggle-shortcuts', 'shortcuts-body');
+}
+
+export function renderHud(doc: Doc, view: View) {
+  for (const mode of ['stack', 'side', 'cascade'] as const) $(`btn-layout-${mode}`).classList.toggle('active', view.layout === mode);
+  $('stack-controls').style.display = view.layout === 'stack' ? 'flex' : 'none';
+  $('stack-page-indicator').textContent = `Pág ${view.activePage + 1}/${doc.pages.length}`;
+
+  const depth = $('btn-depth-focus');
+  depth.classList.toggle('active', view.depthFocus);
+  depth.textContent = `Foco Z: ${view.depthFocus ? 'On' : 'Off'}`;
+  document.body.classList.toggle('theme-dark', view.dark);
+  document.body.classList.toggle('theme-ar', !view.dark);
+  $('btn-theme-toggle').textContent = view.dark ? 'AR Claro' : 'Espaço Escuro';
+  $('btn-undo').disabled = !store.canUndo;
+  $('btn-redo').disabled = !store.canRedo;
+
+  const sel = view.selection;
+  const first = sel[0] ? doc.nodes[sel[0]] : null;
+  $('btn-split').disabled = !(sel.length === 1 && first && LEVELS[first.level].next);
+  $('btn-regroup').disabled = !first?.parent;
+  $('btn-merge').disabled = sel.length < 2;
+  $('btn-spatial-order').disabled = !first || siblingsOf(doc, first.id).length < 2;
+  $('btn-edit-block').disabled = sel.length !== 1;
+  $('btn-delete-block').disabled = sel.length === 0;
+
+  $('inspector-empty').classList.toggle('hidden', !!first);
+  $('inspector-content').classList.toggle('hidden', !first);
+  if (!first) return;
+  const cfg = LEVELS[first.level];
+  const badge = $('insp-level-badge');
+  badge.textContent = cfg.label;
+  badge.style.color = cfg.color;
+  badge.style.borderColor = cfg.color;
+  $('insp-selection-count').textContent = sel.length > 1 ? `${sel.length} selecionados` : first.anchored ? 'Ancorado' : 'Flutuante';
+  $('insp-preview').textContent = first.text.trim();
+  syncSliders();
+}
+
+/** Sliders mostram o destino do bloco (ou o mesh, durante o arraste). */
+export function syncSliders() {
+  const [id] = store.view.selection;
+  const b = blocks.get(id);
+  if (!b) return;
+  const p = drag.id === id ? b.mesh.position : b.target;
+  for (const axis of ['x', 'y', 'z'] as const) {
+    $<HTMLInputElement>(`slider-${axis}`).value = p[axis].toFixed(2);
+    $(`val-${axis}`).textContent = p[axis].toFixed(2);
+  }
+  $<HTMLInputElement>('slider-scale').value = b.mesh.scale.x.toFixed(2);
+  $('val-scale').textContent = `${b.mesh.scale.x.toFixed(2)}x`;
+}

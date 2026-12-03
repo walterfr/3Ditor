@@ -1,0 +1,81 @@
+import type { Doc, Result } from '../model/doc';
+
+export type Layout = 'stack' | 'side' | 'cascade';
+
+/** Estado de visualização: fora do histórico de Undo. */
+export interface View {
+  layout: Layout;
+  activePage: number;
+  dark: boolean;
+  depthFocus: boolean;
+  selection: string[];
+}
+
+export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, depthFocus: false, selection: [] };
+const HISTORY_LIMIT = 100;
+
+export type Store = ReturnType<typeof createStore>;
+
+// ponytail: histórico por snapshot (structuredClone do doc inteiro a cada ação). Ok para documentos
+// de poucas páginas; se ficar lento, trocar por patches (immer) mantendo a mesma API commit/undo/redo.
+export function createStore(doc: Doc, view: View = DEFAULT_VIEW) {
+  let past: Doc[] = [];
+  let future: Doc[] = [];
+  const listeners = new Set<() => void>();
+  const emit = () => listeners.forEach((fn) => fn());
+
+  const store = {
+    doc,
+    view,
+    get canUndo() { return past.length > 0; },
+    get canRedo() { return future.length > 0; },
+
+    /** Aplica uma operação num rascunho. Erro = nada muda e nada entra no histórico. */
+    commit(op: (draft: Doc) => Result): Result {
+      const draft = structuredClone(store.doc);
+      const r = op(draft);
+      if (!('error' in r)) push(draft, r.select);
+      return r;
+    },
+
+    /** Troca o documento inteiro (importar arquivo). Pode ser desfeito. */
+    replace(next: Doc) { push(next, []); },
+
+    undo: () => step(past, future),
+    redo: () => step(future, past),
+
+    setView(patch: Partial<View>) {
+      store.view = { ...store.view, ...patch };
+      emit();
+    },
+
+    subscribe(fn: () => void) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+  };
+
+  function push(next: Doc, selection: string[]) {
+    past.push(store.doc);
+    if (past.length > HISTORY_LIMIT) past.shift();
+    future = [];
+    setDoc(next, selection);
+  }
+
+  function step(from: Doc[], to: Doc[]): boolean {
+    const target = from.pop();
+    if (!target) return false;
+    to.push(store.doc);
+    setDoc(target, store.view.selection.filter((id) => target.nodes[id] && !target.nodes[id].children));
+    return true;
+  }
+
+  function setDoc(next: Doc, selection: string[]) {
+    store.doc = next;
+    const activePage = Math.min(store.view.activePage, Math.max(0, next.pages.length - 1));
+    store.view = { ...store.view, selection, activePage };
+    emit();
+  }
+
+  return store;
+}

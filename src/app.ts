@@ -1,0 +1,71 @@
+// Instância do store + ações de alto nível usadas por botões e atalhos.
+import {
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, regroup, remove, setScale, split, vec,
+  type Doc, type Result, type Vec3,
+} from './model/doc';
+import { createStore, DEFAULT_VIEW } from './store/store';
+import { loadLocal } from './store/persistence';
+import { nearestPage, worldPos } from './scene/view';
+
+/** ?stress → documento novo, explodido até letras, sem salvar (ver main.ts). */
+export const STRESS = new URLSearchParams(location.search).has('stress');
+
+const saved = STRESS ? null : loadLocal();
+export const store = createStore(saved?.doc ?? createDoc(), { ...DEFAULT_VIEW, ...saved?.prefs });
+
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+export function toast(msg: string) {
+  const el = document.getElementById('toast')!;
+  el.textContent = msg;
+  el.style.opacity = '1';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.style.opacity = '0'), 2400);
+}
+
+export function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: `${type};charset=utf-8` }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function run(op: (d: Doc) => Result): Result {
+  const r = store.commit(op);
+  if ('error' in r) toast(r.error);
+  else if (r.msg) toast(r.msg);
+  return r;
+}
+
+const sel = () => store.view.selection;
+export const posOf = (id: string) => worldPos(store.doc, id);
+const withZ = (z: (p: Vec3) => number) => (id: string) => { const p = posOf(id); return vec(p.x, p.y, z(p)); };
+
+export const actions = {
+  select: (ids: string[]) => store.setView({ selection: ids }),
+  split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id))); },
+  regroup: () => { const [id] = sel(); if (id) run((d) => regroup(d, id)); },
+  merge: () => run((d) => merge(d, sel(), posOf)),
+  spatialOrder: () => { const [id] = sel(); if (id) run((d) => applySpatialOrder(d, id, posOf)); },
+  remove: () => { if (sel().length) run((d) => remove(d, sel())); },
+  edit: (text: string) => run((d) => editText(d, sel()[0], text)),
+  addBlock: (text: string) => run((d) => addBlock(d, text, store.view.activePage, vec(0, 0.5, 1.8))),
+  addPage: (text: string) => {
+    const r = run((d) => addPage(d, text));
+    if (!('error' in r)) store.setView({ activePage: store.doc.pages.length - 1 });
+    return r;
+  },
+  moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
+  nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
+  setZ: (z: number) => actions.moveTo(sel(), withZ(() => z)),
+  setScale: (s: number) => { if (sel().length) store.commit((d) => setScale(d, sel(), s)); },
+  anchor: () => {
+    const [id] = sel();
+    if (!id) return;
+    const { pageId, offset } = nearestPage(posOf(id));
+    run((d) => anchor(d, id, pageId, offset));
+  },
+  undo: () => { if (!store.undo()) toast('Nada para desfazer.'); },
+  redo: () => { if (!store.redo()) toast('Nada para refazer.'); },
+};

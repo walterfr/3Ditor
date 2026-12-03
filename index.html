@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Editor de Texto Espacial — Realidade Aumentada</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+</head>
+<body class="theme-dark">
+  <!-- Canvas 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Barra Superior (Layout, Câmera, Ambiente e Ferramentas) -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Identidade + Modos de Layout -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <div class="flex items-center gap-2 pr-2 mr-1 border-r border-slate-400/20">
+        <div class="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shadow">
+          AR
+        </div>
+        <div class="leading-tight hidden sm:block">
+          <div class="text-xs font-semibold tracking-tight">Texto Espacial</div>
+          <div class="text-[10px] opacity-65">Fase 1</div>
+        </div>
+      </div>
+
+      <button id="btn-layout-stack" class="glass-btn active px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas empilhadas em profundidade (Eixo Z)">
+        <span>Empilhadas (Z)</span>
+      </button>
+      <button id="btn-layout-side" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas lado a lado em mural curvo">
+        <span>Lado a Lado</span>
+      </button>
+      <button id="btn-layout-cascade" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas em cascata vertical (Eixo Y)">
+        <span>Cascata</span>
+      </button>
+
+      <!-- Controle de Folhear Pilha (visível no modo Empilhadas) -->
+      <div id="stack-controls" class="flex items-center gap-1 pl-2 ml-1 border-l border-slate-400/20">
+        <button id="btn-prev-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Página Anterior">◀</button>
+        <span id="stack-page-indicator" class="text-[11px] font-medium px-1.5 opacity-85">Pág 1/3</span>
+        <button id="btn-next-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Próxima Página">▶</button>
+      </div>
+    </div>
+
+    <!-- Controles de Câmera, Foco Z, Ambiente e Documentos -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-cam-macro" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Zoom Macro para ver todas as páginas">
+        Ver Tudo
+      </button>
+      <button id="btn-cam-focus" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Focar câmera no bloco selecionado">
+        Focar
+      </button>
+      <button id="btn-cam-reset" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Resetar posição da câmera">
+        Resetar
+      </button>
+
+      <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
+
+      <button id="btn-depth-focus" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Reduz opacidade de blocos distantes em Z">
+        Foco Z: Off
+      </button>
+      <button id="btn-theme-toggle" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Alternar entre Espaço Escuro e Ambiente AR Simulado">
+        AR Claro
+      </button>
+
+      <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
+
+      <button id="btn-undo" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Desfazer (Ctrl+Z)" disabled>↶</button>
+      <button id="btn-redo" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Refazer (Ctrl+Shift+Z / Ctrl+Y)" disabled>↷</button>
+      <button id="btn-export-json" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Baixar o projeto como .json">Salvar .json</button>
+      <button id="btn-import-json" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Abrir um projeto .json">Abrir .json</button>
+      <input id="input-import-json" type="file" accept=".json,application/json" class="hidden" />
+
+      <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
+
+      <button id="btn-new-block" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow transition" title="Adicionar novo bloco ou página">
+        + Novo Bloco
+      </button>
+      <button id="btn-open-drawer" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500 hover:bg-indigo-400 text-white shadow transition" title="Ver e exportar texto montado">
+        Ver Texto Montado
+      </button>
+    </div>
+  </header>
+
+  <!-- Inspetor Espacial (Direita) -->
+  <aside id="inspector-panel" class="fixed top-20 right-3 z-20 w-64 glass-panel rounded-2xl p-3.5 transition-all duration-200">
+    <div class="flex items-center justify-between mb-2.5">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold tracking-wide uppercase opacity-75">Inspetor Espacial</span>
+      </div>
+      <button id="btn-toggle-inspector" class="glass-btn px-1.5 py-0.5 rounded-lg text-[10px]" title="Recolher/Expandir">−</button>
+    </div>
+
+    <div id="inspector-body" class="space-y-3">
+      <!-- Estado vazio -->
+      <div id="inspector-empty" class="text-xs opacity-65 py-3 text-center leading-relaxed">
+        Clique em qualquer bloco no espaço 3D para inspecionar posição X, Y, Z, escala ou quebrar sua estrutura.
+      </div>
+
+      <!-- Conteúdo do bloco selecionado -->
+      <div id="inspector-content" class="hidden space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span id="insp-level-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40">
+            Parágrafo
+          </span>
+          <span id="insp-selection-count" class="text-[10px] opacity-70">1 selecionado</span>
+        </div>
+
+        <div id="insp-preview" class="text-xs opacity-85 line-clamp-2 bg-slate-500/10 rounded-xl p-2 border border-slate-400/15"></div>
+
+        <!-- Sliders X, Y, Z e Escala -->
+        <div class="space-y-2">
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-rose-400">Eixo X (Largura)</span>
+              <span id="val-x" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-x" type="range" min="-14" max="14" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-emerald-400">Eixo Y (Altura)</span>
+              <span id="val-y" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-y" type="range" min="-8" max="8" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-sky-400">Eixo Z (Profundidade)</span>
+              <span id="val-z" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-z" type="range" min="-12" max="8" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium opacity-85">Escala</span>
+              <span id="val-scale" class="font-mono opacity-80">1.00x</span>
+            </div>
+            <input id="slider-scale" type="range" min="0.5" max="2.2" step="0.05" value="1" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Ações Rápidas de Profundidade e Ancoragem -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1">
+          <button id="btn-bring-front" class="glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+            ↑ Trazer Frente
+          </button>
+          <button id="btn-send-back" class="glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+            ↓ Enviar Fundo
+          </button>
+        </div>
+        <button id="btn-anchor-page" class="w-full glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+          🧲 Ancorar na Página Próxima
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Barra de Ações Contextuais (Inferior Central) -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[95vw]">
+    <button id="btn-split" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5" disabled title="Quebrar bloco no próximo nível (Espaço ou Clique Duplo)">
+      <span>✦ Quebrar</span>
+    </button>
+    <button id="btn-regroup" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Volta a família ao bloco original, na ordem do texto">
+      <span>↺ Reagrupar Família</span>
+    </button>
+    <button id="btn-merge" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Unir blocos selecionados com Shift+Clique">
+      <span>⊕ Unir Selecionados</span>
+    </button>
+    <button id="btn-spatial-order" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Grava a disposição espacial da família como ordem do texto">
+      <span>⇅ Aplicar Ordem Espacial</span>
+    </button>
+    <div class="w-px h-5 bg-slate-400/20 mx-0.5 hidden sm:block"></div>
+    <button id="btn-edit-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium" disabled title="Editar texto do bloco selecionado">
+      ✎ Editar
+    </button>
+    <button id="btn-delete-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium text-rose-400" disabled title="Remover bloco selecionado">
+      ✕ Excluir
+    </button>
+  </div>
+
+  <!-- Card de Atalhos Rápidos (Inferior Esquerdo, Recolhível) -->
+  <div class="fixed bottom-4 left-3 z-20 hidden md:block">
+    <div class="glass-panel rounded-2xl px-3 py-2 max-w-xs">
+      <div class="flex items-center justify-between gap-3">
+        <span class="text-[11px] font-semibold opacity-80">Atalhos Espaciais</span>
+        <button id="btn-toggle-shortcuts" class="glass-btn px-1.5 py-0.5 rounded-lg text-[10px]">−</button>
+      </div>
+      <div id="shortcuts-body" class="mt-1.5 text-[11px] opacity-75 space-y-0.5 leading-snug">
+        <div><strong class="opacity-100">Clique duplo / Espaço:</strong> Quebrar nível</div>
+        <div><strong class="opacity-100">Arrastar:</strong> Mover em X / Y</div>
+        <div><strong class="opacity-100">Shift + Arrastar / Scroll:</strong> Profundidade (Z)</div>
+        <div><strong class="opacity-100">W/S ou Q/E:</strong> Empurrar / Puxar (Z)</div>
+        <div><strong class="opacity-100">Shift + Clique:</strong> Multiseleção</div>
+        <div><strong class="opacity-100">Ctrl+Z / Ctrl+Shift+Z:</strong> Desfazer / Refazer</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gaveta Lateral: Texto Montado -->
+  <div id="drawer-overlay" class="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs hidden transition-opacity"></div>
+  <aside id="text-drawer" class="fixed top-0 right-0 bottom-0 z-40 w-full max-w-md glass-panel translate-x-full transition-transform duration-300 flex flex-col">
+    <div class="p-4 border-b border-slate-400/20 flex items-center justify-between">
+      <div>
+        <h2 class="text-sm font-bold">Texto Montado (Tempo Real)</h2>
+        <p class="text-[11px] opacity-70">Ordem do texto (use ⇅ para aplicar a ordem espacial)</p>
+      </div>
+      <button id="btn-close-drawer" class="glass-btn px-2.5 py-1 rounded-xl text-xs">Fechar ✕</button>
+    </div>
+
+    <div id="assembled-text-container" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm leading-relaxed select-text"></div>
+
+    <div class="p-4 border-t border-slate-400/20 flex items-center gap-2">
+      <button id="btn-copy-md" class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white transition">
+        Copiar Texto
+      </button>
+      <button id="btn-download-md" class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-indigo-500 hover:bg-indigo-400 text-white transition">
+        Baixar .md
+      </button>
+    </div>
+  </aside>
+
+  <!-- Modal: Novo Bloco / Editar Bloco -->
+  <div id="modal-backdrop" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="text-sm font-bold">Novo Bloco de Texto</h3>
+        <button id="btn-modal-close" class="glass-btn px-2 py-1 rounded-lg text-xs">✕</button>
+      </div>
+
+      <textarea id="modal-textarea" rows="5" class="w-full rounded-xl p-3 text-sm bg-slate-900/40 border border-slate-400/25 focus:outline-none focus:border-sky-400" placeholder="Digite ou cole seu texto em português aqui..."></textarea>
+
+      <div id="modal-new-options" class="flex flex-wrap items-center gap-3 text-xs">
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="new-mode" value="floating" checked class="accent-sky-400" />
+          <span>Bloco flutuante no espaço</span>
+        </label>
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="new-mode" value="page" class="accent-sky-400" />
+          <span>Criar nova página (separa parágrafos por linha vazia)</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button id="btn-modal-cancel" class="glass-btn px-4 py-2 rounded-xl text-xs font-medium">Cancelar</button>
+        <button id="btn-modal-confirm" class="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Notificação -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300"></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

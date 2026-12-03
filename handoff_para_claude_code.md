@@ -1,0 +1,131 @@
+# Handoff — Editor de Texto Espacial para Realidade Aumentada
+
+> **Objetivo deste documento:** Fornecer contexto técnico, estado atual do protótipo e próximos passos para continuar o desenvolvimento deste projeto no **Claude Code**.
+
+---
+
+## 1. Visão do Produto
+
+Um editor de texto espacial (3D / Realidade Aumentada) que abandona o fluxo linear 1D tradicional e trata o documento como uma **árvore hierárquica manipulável em 3D (eixos X, Y e Z)**.
+
+O usuário pode:
+- Manipular blocos de texto livremente em largura (X), altura (Y) e profundidade (Z).
+- Quebrar e reagrupar texto dinamicamente em 5 níveis: **Parágrafo → Período → Palavra → Sílaba (PT-BR) → Letra**.
+- Alternar macrovisualizações de páginas (**Empilhadas em Z**, **Lado a Lado em mural curvo**, **Cascata vertical**).
+- Reconstruir e exportar o texto final em Markdown respeitando a nova ordem espacial.
+
+---
+
+## 2. Estado Atual do Protótipo
+
+O protótipo original está em `prototype/editor_de_texto_espacial_ar.html` (referência, não editar). A aplicação modular está em `src/` — ver seção 7.
+
+### Stack atual
+- **Renderização 3D:** Three.js (`0.160.0`) + `OrbitControls` via CDN (`importmap`).
+- **UI / HUD:** HTML + Tailwind CSS via CDN, estética *glassmorphism* (inspirada no visionOS).
+- **Tipografia 3D:** Texturas geradas dinamicamente em `Canvas 2D` High-DPI (`scale = 3`) aplicadas em `THREE.PlaneGeometry`.
+
+### Funcionalidades já implementadas
+- **Hierarquia e Quebra Granular:**
+  - 5 níveis com código de cores: `paragraph`, `sentence`, `word`, `syllable`, `letter`.
+  - Clique duplo ou `Espaço` quebra o bloco selecionado no próximo nível.
+  - Algoritmo heurístico de separação silábica para português brasileiro (`splitSyllablesPT`).
+  - **Reagrupar Família:** remonta blocos filhos na nova ordem espacial (Y descendente, X ascendente).
+  - **Unir Selecionados:** multiseleção com `Shift + Clique` para fundir blocos arbitrários.
+- **Manipulação Espacial (X, Y, Z):**
+  - Arraste livre em X/Y com o mouse.
+  - Controle de profundidade (Z) via `Shift + Arrastar`, `Scroll` durante o arraste, teclas `W/S` ou `Q/E`, e sliders no **Inspetor Espacial**.
+  - Fios de referência (*tether lines*) ligando blocos soltos à página de origem.
+  - Botão para **Ancorar na Página Próxima**.
+- **Layouts e Câmera:**
+  - Modos: `stack` (Empilhadas em Z com folheamento), `side` (Mural curvo) e `cascade` (Cascata vertical).
+  - Presets de câmera: *Ver Tudo* (macro), *Focar* (no bloco selecionado) e *Resetar*.
+  - **Foco Z:** reduz opacidade de blocos distantes do plano focal em Z.
+  - Alternância de tema: **Espaço Escuro** vs. **AR Claro Simulado**.
+- **Edição e Exportação:**
+  - Modal para criar novos blocos flutuantes, novas páginas ou editar texto existente.
+  - Gaveta lateral **Texto Montado** com reconstrução em tempo real, cópia para área de transferência e download em `.md`.
+
+---
+
+## 3. Limitações Conhecidas (Dívida Técnica)
+
+1. **Arquivo único monolítico:** Todo o código está em `editor-espacial-ar.html`, sem bundler, TypeScript ou testes automatizados.
+2. **Tipografia em Canvas 2D:** Consome memória de GPU com muitos blocos e perde nitidez em zooms extremos; ideal migrar para MSDF (`troika-three-text`).
+3. **Sem Undo/Redo (Ctrl+Z / Ctrl+Y):** Ações de quebra, exclusão e movimentação não possuem pilha de histórico.
+4. **Sem persistência:** Recarregar a página perde o estado atual (falta `localStorage` ou exportação/importação de estado JSON).
+5. **Encaixe magnético básico:** Ao arrastar um bloco de volta para uma página, não há pré-visualização visual de inserção nem afastamento automático dos blocos vizinhos.
+6. **WebXR ainda não integrado:** Atualmente roda apenas em viewport 3D convencional (mouse/teclado), sem sessão `immersive-ar` ou rastreamento de mãos.
+
+---
+
+## 4. Arquitetura Recomendada para Evolução
+
+Ao migrar do protótipo para um projeto estruturado:
+
+- **Build & Linguagem:** Vite + TypeScript.
+- **Estado:** Zustand (com middleware de histórico para Undo/Redo e persistência em JSON/`localStorage`).
+- **3D & Tipografia:** Three.js (ou React Three Fiber) + `troika-three-text` para renderização vetorial MSDF nítida em qualquer zoom.
+- **Modelo de Dados Dual:**
+  - `DocumentTree` (AST lógica: Páginas → Parágrafos → Períodos → Palavras → Sílabas → Letras).
+  - `SpatialScene` (coordenadas `x, y, z`, rotação, escala, estado `anchored | floating`, `familyId`).
+- **Realidade Aumentada:** WebXR Device API (`THREE.WebGLRenderer.xr`) com suporte a *passthrough* e interação *pinch/gaze*.
+
+---
+
+## 5. Roadmap Sugerido (Por Fases)
+
+### Fase 1 — Fundação e Produtividade
+- [x] Converter o protótipo em projeto Vite + TypeScript modular (`src/model`, `src/linguistics`, `src/store`, `src/scene`, `src/ui`).
+- [x] Implementar pilha de **Undo / Redo** (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`).
+- [x] Adicionar salvamento automático em `localStorage` e importar/exportar projeto em `.json`.
+- [x] Criar testes unitários (Vitest) para o separador silábico `splitSyllablesPT`.
+
+### Fase 2 — Experiência Espacial Avançada
+- [ ] Substituir texturas Canvas 2D por `troika-three-text` (MSDF).
+- [ ] Implementar **encaixe magnético** com pré-visualização de slot ao arrastar blocos sobre uma página.
+- [ ] Permitir arrastar múltiplos blocos simultaneamente quando selecionados com `Shift + Clique`.
+- [ ] Adicionar edição inline rápida sem depender apenas de modal.
+
+### Fase 3 — Realidade Aumentada (WebXR)
+- [ ] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
+- [ ] Mapear gestos de pinça (*hand tracking*) ou controles VR para arrastar em X/Y/Z e quebrar/reagrupar blocos.
+- [ ] Implementar entrada híbrida (teclado físico + ditado por voz via Web Speech API).
+
+---
+
+## 6. Prompt Inicial para o Claude Code
+
+Copie e cole no Claude Code após colocar `editor-espacial-ar.html` e `HANDOFF.md` na pasta do projeto:
+
+```text
+Leia o arquivo HANDOFF.md e o protótipo atual em editor-espacial-ar.html.
+Quero evoluir este protótipo para uma aplicação modular em Vite + TypeScript.
+Antes de escrever código, proponha a estrutura de pastas e o plano de execução para a Fase 1 (modularização, Undo/Redo, persistência em localStorage/JSON e testes do separador silábico).
+```
+
+---
+
+## 7. Estado após a Fase 1 (dez/2026)
+
+### Comandos
+`npm run dev` · `npm test` · `npm run build` · `http://localhost:5173/?stress` (cenário de estresse, não salva nada).
+
+### Decisões que mudam o modelo do protótipo
+- **Árvore sem perdas** (`src/model/doc.ts`): quebrar = expandir (o pai continua existindo); reagrupar = recolher e volta ao estado espacial do pai. Texto dos filhos concatenado === texto do pai (espaços e pontuação preservados). Teste: explodir tudo até letras e reagrupar devolve o texto original.
+- **Ordem do texto é lógica**, não espacial. Mover blocos só explora; o botão **⇅ Aplicar Ordem Espacial** grava a disposição da família como nova ordem. Markdown sai da ordem lógica.
+- **Ancorar em outra página** move o bloco para o fim do texto daquela página.
+- **Quebrar desce níveis** quando um nível não divide (período único → palavras; monossílabo → letras).
+- **Segmentação**: `Intl.Segmenter` (períodos, grafemas) + lista de abreviações pt (`Sr.`, `Dra.`…). Separador silábico com regras novas: ditongos nasais (`mãe`), hiato `i/u + vogal` (`pi-a-no`), hiato `i/u + m/n/l/r/z/nh` (`ru-im`, `ra-i-nha`). Erros conhecidos documentados em `it.fails`: `sub-li-mi-nar`, `ca-iu`.
+- **Store próprio** (`src/store/store.ts`, sem Zustand): histórico por snapshot (100 passos); câmera, layout, tema e seleção ficam fora do histórico. Arraste/sliders mexem só no mesh e viram um commit ao soltar; um clique simples não desancora mais.
+- **Persistência** (`src/store/persistence.ts`): chave `3ditor:doc`, formato `{version: 1, doc, prefs}`, validação completa na importação (trust boundary). Importar pode ser desfeito.
+- **IDs** via `crypto.randomUUID()`.
+
+### Medição (cenário `?stress`)
+Documento inicial explodido até letras: **798 blocos ≈ 220 MB de texturas Canvas**. Isso confirma que trocar para troika/MSDF (Fase 2) é prioridade antes de qualquer teste em headset. FPS ainda não medido com o painel visível (rodar `?stress` com a aba em primeiro plano; resultado em `window.stressReport`).
+
+### Correções à visão original
+- Safari do iPhone **não** tem `immersive-ar` via WebXR. AR web: Android (Chrome/ARCore), Quest, Vision Pro.
+- Gestos da Fase 3 precisam cobrir dois modelos: raio de mão/controle (Quest) e olhar + pinça via `transient-pointer` (Vision Pro).
+- Alvo de AR mais barato: Android com `dom-overlay` (HUD em HTML e teclado nativo continuam funcionando).
+- Antes da Fase 3: definir o uso principal (pedagógico/sílabas vs. escrita longa) e testar com usuários no desktop.

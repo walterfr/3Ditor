@@ -1,0 +1,1827 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Editor de Texto Espacial — Realidade Aumentada</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Fonte Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Import Map para Three.js e OrbitControls -->
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+
+    /* Fundos de Ambiente: Espaço Escuro vs AR Simulado */
+    body.theme-dark {
+      background: radial-gradient(circle at 50% 35%, #162038 0%, #0b1020 55%, #050811 100%);
+      color: #f1f5f9;
+    }
+
+    body.theme-ar {
+      background:
+        radial-gradient(circle at 20% 25%, rgba(255, 247, 237, 0.92) 0%, transparent 50%),
+        radial-gradient(circle at 80% 20%, rgba(224, 242, 254, 0.9) 0%, transparent 50%),
+        radial-gradient(circle at 50% 85%, rgba(203, 213, 225, 0.85) 0%, transparent 55%),
+        linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 45%, #cbd5e1 100%);
+      color: #0f172a;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 1;
+      touch-action: none;
+    }
+
+    /* Glassmorphism estilo visionOS */
+    .glass-panel {
+      backdrop-filter: blur(18px) saturate(160%);
+      -webkit-backdrop-filter: blur(18px) saturate(160%);
+      transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease;
+    }
+
+    body.theme-dark .glass-panel {
+      background: rgba(15, 23, 42, 0.62);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+      color: #f1f5f9;
+    }
+
+    body.theme-ar .glass-panel {
+      background: rgba(255, 255, 255, 0.68);
+      border: 1px solid rgba(15, 23, 42, 0.12);
+      box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+      color: #0f172a;
+    }
+
+    .glass-btn {
+      transition: all 0.18s ease;
+    }
+
+    body.theme-dark .glass-btn {
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+      color: #e2e8f0;
+    }
+    body.theme-dark .glass-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.14);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    body.theme-dark .glass-btn.active {
+      background: rgba(56, 189, 248, 0.26);
+      border-color: rgba(56, 189, 248, 0.65);
+      color: #ffffff;
+    }
+
+    body.theme-ar .glass-btn {
+      background: rgba(15, 23, 42, 0.05);
+      border: 1px solid rgba(15, 23, 42, 0.1);
+      color: #1e293b;
+    }
+    body.theme-ar .glass-btn:hover:not(:disabled) {
+      background: rgba(15, 23, 42, 0.11);
+      border-color: rgba(15, 23, 42, 0.22);
+    }
+    body.theme-ar .glass-btn.active {
+      background: rgba(2, 132, 199, 0.18);
+      border-color: rgba(2, 132, 199, 0.55);
+      color: #0369a1;
+    }
+
+    .glass-btn:disabled {
+      opacity: 0.38;
+      cursor: not-allowed;
+    }
+
+    /* Sliders customizados */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      height: 5px;
+      border-radius: 999px;
+      background: rgba(148, 163, 184, 0.35);
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
+    }
+
+    textarea, input[type="text"] {
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    /* Scrollbar sutil */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: rgba(148, 163, 184, 0.35);
+      border-radius: 999px;
+    }
+  </style>
+</head>
+<body class="theme-dark">
+  <!-- Canvas 3D -->
+  <div id="canvas-container"></div>
+
+  <!-- Barra Superior (Layout, Câmera, Ambiente e Ferramentas) -->
+  <header class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
+    <!-- Identidade + Modos de Layout -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <div class="flex items-center gap-2 pr-2 mr-1 border-r border-slate-400/20">
+        <div class="w-7 h-7 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center text-white font-bold text-xs shadow">
+          AR
+        </div>
+        <div class="leading-tight hidden sm:block">
+          <div class="text-xs font-semibold tracking-tight">Texto Espacial</div>
+          <div class="text-[10px] opacity-65">Protótipo 3D</div>
+        </div>
+      </div>
+
+      <button id="btn-layout-stack" class="glass-btn active px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas empilhadas em profundidade (Eixo Z)">
+        <span>Empilhadas (Z)</span>
+      </button>
+      <button id="btn-layout-side" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas lado a lado em mural curvo">
+        <span>Lado a Lado</span>
+      </button>
+      <button id="btn-layout-cascade" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" title="Páginas em cascata vertical (Eixo Y)">
+        <span>Cascata</span>
+      </button>
+
+      <!-- Controle de Folhear Pilha (visível no modo Empilhadas) -->
+      <div id="stack-controls" class="flex items-center gap-1 pl-2 ml-1 border-l border-slate-400/20">
+        <button id="btn-prev-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Página Anterior">◀</button>
+        <span id="stack-page-indicator" class="text-[11px] font-medium px-1.5 opacity-85">Pág 1/3</span>
+        <button id="btn-next-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Próxima Página">▶</button>
+      </div>
+    </div>
+
+    <!-- Controles de Câmera, Foco Z, Ambiente e Documentos -->
+    <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-cam-macro" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Zoom Macro para ver todas as páginas">
+        Ver Tudo
+      </button>
+      <button id="btn-cam-focus" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Focar câmera no bloco selecionado">
+        Focar
+      </button>
+      <button id="btn-cam-reset" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Resetar posição da câmera">
+        Resetar
+      </button>
+
+      <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
+
+      <button id="btn-depth-focus" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Reduz opacidade de blocos distantes em Z">
+        Foco Z: Off
+      </button>
+      <button id="btn-theme-toggle" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Alternar entre Espaço Escuro e Ambiente AR Simulado">
+        AR Claro
+      </button>
+
+      <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
+
+      <button id="btn-new-block" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white shadow transition" title="Adicionar novo bloco ou página">
+        + Novo Bloco
+      </button>
+      <button id="btn-open-drawer" class="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-indigo-500 hover:bg-indigo-400 text-white shadow transition" title="Ver e exportar texto montado">
+        Ver Texto Montado
+      </button>
+    </div>
+  </header>
+
+  <!-- Inspetor Espacial (Direita) -->
+  <aside id="inspector-panel" class="fixed top-20 right-3 z-20 w-64 glass-panel rounded-2xl p-3.5 transition-all duration-200">
+    <div class="flex items-center justify-between mb-2.5">
+      <div class="flex items-center gap-2">
+        <span class="text-xs font-semibold tracking-wide uppercase opacity-75">Inspetor Espacial</span>
+      </div>
+      <button id="btn-toggle-inspector" class="glass-btn px-1.5 py-0.5 rounded-lg text-[10px]" title="Recolher/Expandir">−</button>
+    </div>
+
+    <div id="inspector-body" class="space-y-3">
+      <!-- Estado vazio -->
+      <div id="inspector-empty" class="text-xs opacity-65 py-3 text-center leading-relaxed">
+        Clique em qualquer bloco no espaço 3D para inspecionar posição X, Y, Z, escala ou quebrar sua estrutura.
+      </div>
+
+      <!-- Conteúdo do bloco selecionado -->
+      <div id="inspector-content" class="hidden space-y-3">
+        <div class="flex items-center justify-between gap-2">
+          <span id="insp-level-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40">
+            Parágrafo
+          </span>
+          <span id="insp-selection-count" class="text-[10px] opacity-70">1 selecionado</span>
+        </div>
+
+        <div id="insp-preview" class="text-xs opacity-85 line-clamp-2 bg-slate-500/10 rounded-xl p-2 border border-slate-400/15"></div>
+
+        <!-- Sliders X, Y, Z e Escala -->
+        <div class="space-y-2">
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-rose-400">Eixo X (Largura)</span>
+              <span id="val-x" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-x" type="range" min="-14" max="14" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-emerald-400">Eixo Y (Altura)</span>
+              <span id="val-y" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-y" type="range" min="-8" max="8" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium text-sky-400">Eixo Z (Profundidade)</span>
+              <span id="val-z" class="font-mono opacity-80">0.00</span>
+            </div>
+            <input id="slider-z" type="range" min="-12" max="8" step="0.05" value="0" class="w-full" />
+          </div>
+
+          <div>
+            <div class="flex justify-between text-[11px] mb-0.5">
+              <span class="font-medium opacity-85">Escala</span>
+              <span id="val-scale" class="font-mono opacity-80">1.00x</span>
+            </div>
+            <input id="slider-scale" type="range" min="0.5" max="2.2" step="0.05" value="1" class="w-full" />
+          </div>
+        </div>
+
+        <!-- Ações Rápidas de Profundidade e Ancoragem -->
+        <div class="grid grid-cols-2 gap-1.5 pt-1">
+          <button id="btn-bring-front" class="glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+            ↑ Trazer Frente
+          </button>
+          <button id="btn-send-back" class="glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+            ↓ Enviar Fundo
+          </button>
+        </div>
+        <button id="btn-anchor-page" class="w-full glass-btn py-1.5 px-2 rounded-xl text-[11px] font-medium">
+          🧲 Ancorar na Página Próxima
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Barra de Ações Contextuais (Inferior Central) -->
+  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[95vw]">
+    <button id="btn-split" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5" disabled title="Quebrar bloco no próximo nível (Espaço ou Clique Duplo)">
+      <span>✦ Quebrar</span>
+    </button>
+    <button id="btn-regroup" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Reagrupar família gerada na nova ordem espacial">
+      <span>↺ Reagrupar Família</span>
+    </button>
+    <button id="btn-merge" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Unir blocos selecionados com Shift+Clique">
+      <span>⊕ Unir Selecionados</span>
+    </button>
+    <div class="w-px h-5 bg-slate-400/20 mx-0.5 hidden sm:block"></div>
+    <button id="btn-edit-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium" disabled title="Editar texto do bloco selecionado">
+      ✎ Editar
+    </button>
+    <button id="btn-delete-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium text-rose-400" disabled title="Remover bloco selecionado">
+      ✕ Excluir
+    </button>
+  </div>
+
+  <!-- Card de Atalhos Rápidos (Inferior Esquerdo, Recolhível) -->
+  <div class="fixed bottom-4 left-3 z-20 hidden md:block">
+    <div class="glass-panel rounded-2xl px-3 py-2 max-w-xs">
+      <div class="flex items-center justify-between gap-3">
+        <span class="text-[11px] font-semibold opacity-80">Atalhos Espaciais</span>
+        <button id="btn-toggle-shortcuts" class="glass-btn px-1.5 py-0.5 rounded-lg text-[10px]">−</button>
+      </div>
+      <div id="shortcuts-body" class="mt-1.5 text-[11px] opacity-75 space-y-0.5 leading-snug">
+        <div><strong class="opacity-100">Clique duplo / Espaço:</strong> Quebrar nível</div>
+        <div><strong class="opacity-100">Arrastar:</strong> Mover em X / Y</div>
+        <div><strong class="opacity-100">Shift + Arrastar / Scroll:</strong> Profundidade (Z)</div>
+        <div><strong class="opacity-100">W/S ou Q/E:</strong> Empurrar / Puxar (Z)</div>
+        <div><strong class="opacity-100">Shift + Clique:</strong> Multiseleção</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Gaveta Lateral: Texto Montado -->
+  <div id="drawer-overlay" class="fixed inset-0 z-30 bg-black/40 backdrop-blur-xs hidden transition-opacity"></div>
+  <aside id="text-drawer" class="fixed top-0 right-0 bottom-0 z-40 w-full max-w-md glass-panel translate-x-full transition-transform duration-300 flex flex-col">
+    <div class="p-4 border-b border-slate-400/20 flex items-center justify-between">
+      <div>
+        <h2 class="text-sm font-bold">Texto Montado (Tempo Real)</h2>
+        <p class="text-[11px] opacity-70">Reconstruído pela ordem espacial atual</p>
+      </div>
+      <button id="btn-close-drawer" class="glass-btn px-2.5 py-1 rounded-xl text-xs">Fechar ✕</button>
+    </div>
+
+    <div id="assembled-text-container" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm leading-relaxed select-text"></div>
+
+    <div class="p-4 border-t border-slate-400/20 flex items-center gap-2">
+      <button id="btn-copy-md" class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white transition">
+        Copiar Texto
+      </button>
+      <button id="btn-download-md" class="flex-1 py-2 px-3 rounded-xl text-xs font-semibold bg-indigo-500 hover:bg-indigo-400 text-white transition">
+        Baixar .md
+      </button>
+    </div>
+  </aside>
+
+  <!-- Modal: Novo Bloco / Editar Bloco -->
+  <div id="modal-backdrop" class="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm hidden items-center justify-center p-4">
+    <div class="glass-panel rounded-2xl w-full max-w-lg p-5 space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 id="modal-title" class="text-sm font-bold">Novo Bloco de Texto</h3>
+        <button id="btn-modal-close" class="glass-btn px-2 py-1 rounded-lg text-xs">✕</button>
+      </div>
+
+      <textarea id="modal-textarea" rows="5" class="w-full rounded-xl p-3 text-sm bg-slate-900/40 border border-slate-400/25 focus:outline-none focus:border-sky-400" placeholder="Digite ou cole seu texto em português aqui..."></textarea>
+
+      <div id="modal-new-options" class="flex flex-wrap items-center gap-3 text-xs">
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="new-mode" value="floating" checked class="accent-sky-400" />
+          <span>Bloco flutuante no espaço</span>
+        </label>
+        <label class="flex items-center gap-1.5 cursor-pointer">
+          <input type="radio" name="new-mode" value="page" class="accent-sky-400" />
+          <span>Criar nova página (separa parágrafos por linha vazia)</span>
+        </label>
+      </div>
+
+      <div class="flex justify-end gap-2">
+        <button id="btn-modal-cancel" class="glass-btn px-4 py-2 rounded-xl text-xs font-medium">Cancelar</button>
+        <button id="btn-modal-confirm" class="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-white">Confirmar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de Notificação -->
+  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300"></div>
+
+  <!-- Script Principal (Three.js + Lógica do Editor Espacial) -->
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================================
+    // 1. CONFIGURAÇÕES VISUAIS E NÍVEIS HIERÁRQUICOS
+    // =========================================================================
+    const LEVELS = {
+      paragraph: { label: 'Parágrafo', color: '#38bdf8', bgDark: 'rgba(15, 23, 42, 0.90)', bgLight: 'rgba(255, 255, 255, 0.94)', next: 'sentence' },
+      sentence:  { label: 'Período',   color: '#818cf8', bgDark: 'rgba(24, 24, 58, 0.92)', bgLight: 'rgba(245, 243, 255, 0.95)', next: 'word' },
+      word:      { label: 'Palavra',   color: '#34d399', bgDark: 'rgba(12, 38, 36, 0.92)', bgLight: 'rgba(236, 253, 245, 0.95)', next: 'syllable' },
+      syllable:  { label: 'Sílaba',    color: '#fbbf24', bgDark: 'rgba(42, 30, 14, 0.92)', bgLight: 'rgba(255, 251, 235, 0.95)', next: 'letter' },
+      letter:    { label: 'Letra',     color: '#f472b6', bgDark: 'rgba(46, 16, 36, 0.92)', bgLight: 'rgba(253, 242, 248, 0.95)', next: null }
+    };
+
+    const INITIAL_PAGES = [
+      {
+        title: 'Página 1 — A Arquitetura do Texto',
+        paragraphs: [
+          'Escrever sempre foi um gesto espacial, mesmo quando aprisionado na superfície plana do papel. Ao soltar frases no ar, o pensamento ganha volume, distância e perspectiva.',
+          'Em realidade aumentada, um parágrafo deixa de ser um bloco rígido. Podemos aproximar uma ideia essencial dos olhos e afastar rascunhos para o fundo da sala.'
+        ]
+      },
+      {
+        title: 'Página 2 — Fragmentação e Ritmo',
+        paragraphs: [
+          'Quando quebramos um período em palavras soltas, enxergamos a música oculta da língua. Cada sílaba carrega um pulso próprio, revelando rimas, pausas e ênfases.',
+          'Reorganizar esses fragmentos no espaço transforma a revisão em uma escultura viva. O texto cresce em largura, altura e profundidade até encontrar sua forma exata.'
+        ]
+      },
+      {
+        title: 'Página 3 — Memória e Horizontes',
+        paragraphs: [
+          'A memória humana lembra melhor daquilo que ocupa um lugar físico. Dispor páginas lado a lado ou empilhadas em camadas cria um palácio mental tangível.',
+          'Assim, ler e escrever convergem em uma mesma experiência tátil: caminhar entre argumentos, conectar parágrafos distantes e montar sentido no ar.'
+        ]
+      }
+    ];
+
+    // =========================================================================
+    // 2. ALGORITMO DE SEPARAÇÃO SILÁBICA (PORTUGUÊS BRASILEIRO)
+    // =========================================================================
+    function splitSyllablesPT(rawWord) {
+      // Separa pontuação inicial/final para preservar na primeira/última sílaba
+      const match = rawWord.match(/^([^\p{L}]*)([\p{L}-]+)([^\p{L}]*)$/u);
+      if (!match) return [rawWord];
+      const [, prefix, core, suffix] = match;
+
+      if (core.includes('-')) {
+        const parts = core.split('-').flatMap((part, idx, arr) => {
+          const s = splitCoreSyllables(part);
+          if (idx < arr.length - 1 && s.length > 0) s[s.length - 1] += '-';
+          return s;
+        });
+        if (parts.length > 0) {
+          parts[0] = prefix + parts[0];
+          parts[parts.length - 1] += suffix;
+        }
+        return parts;
+      }
+
+      const syllables = splitCoreSyllables(core);
+      if (syllables.length > 0) {
+        syllables[0] = prefix + syllables[0];
+        syllables[syllables.length - 1] += suffix;
+      }
+      return syllables;
+    }
+
+    function splitCoreSyllables(word) {
+      if (word.length <= 2) return [word];
+
+      const lower = word.toLowerCase();
+      const vowels = 'aáàâãeéêiíóôõuúü';
+      const strongVowels = 'aáàâãeéêoóôõ';
+      const accentedHigh = 'íú';
+      const isVowel = (c) => vowels.includes(c);
+
+      const inseparableOnsets = new Set([
+        'bl', 'br', 'cl', 'cr', 'dr', 'fl', 'fr', 'gl', 'gr', 'pl', 'pr', 'tl', 'tr', 'vr',
+        'ch', 'lh', 'nh', 'qu', 'gu'
+      ]);
+
+      // Agrupa letras em unidades indivisíveis (ex: qu/gu antes de vogal)
+      const tokens = [];
+      let i = 0;
+      while (i < word.length) {
+        const pair = lower.slice(i, i + 2);
+        if ((pair === 'qu' || pair === 'gu') && i + 2 < word.length && isVowel(lower[i + 2])) {
+          tokens.push({ text: word.slice(i, i + 2), lower: pair, isV: false });
+          i += 2;
+        } else {
+          tokens.push({ text: word[i], lower: lower[i], isV: isVowel(lower[i]) });
+          i += 1;
+        }
+      }
+
+      // Encontra índices de vogais
+      const result = [];
+      let current = '';
+
+      for (let idx = 0; idx < tokens.length; idx++) {
+        const tk = tokens[idx];
+        current += tk.text;
+
+        if (!tk.isV) continue;
+
+        // Olha à frente até a próxima vogal
+        let nextV = idx + 1;
+        while (nextV < tokens.length && !tokens[nextV].isV) nextV++;
+
+        // Se não há mais vogais, consome o resto da palavra
+        if (nextV >= tokens.length) {
+          for (let k = idx + 1; k < tokens.length; k++) current += tokens[k].text;
+          result.push(current);
+          current = '';
+          break;
+        }
+
+        const consonantsCount = nextV - idx - 1;
+
+        if (consonantsCount === 0) {
+          // Duas vogais juntas: verificar hiato vs ditongo
+          const v1 = tk.lower;
+          const v2 = tokens[nextV].lower;
+          const isHiatus =
+            v1 === v2 ||
+            (strongVowels.includes(v1) && strongVowels.includes(v2)) ||
+            accentedHigh.includes(v2) ||
+            (v1 === 'i' && strongVowels.includes(v2) && nextV === tokens.length - 1 && !'ãõ'.includes(v2)) ||
+            (v1 === 'u' && strongVowels.includes(v2) && nextV === tokens.length - 1);
+
+          if (isHiatus) {
+            result.push(current);
+            current = '';
+          }
+        } else if (consonantsCount === 1) {
+          // V C V -> V - CV
+          result.push(current);
+          current = '';
+        } else if (consonantsCount === 2) {
+          const c1 = tokens[idx + 1].lower;
+          const c2 = tokens[idx + 2].lower;
+          const cluster = c1 + c2;
+          if (inseparableOnsets.has(cluster)) {
+            // V - CCV
+            result.push(current);
+            current = '';
+          } else {
+            // VC - CV (inclui rr, ss, sc, xc, etc.)
+            current += tokens[idx + 1].text;
+            idx += 1;
+            result.push(current);
+            current = '';
+          }
+        } else {
+          // 3 ou mais consoantes: verifica se as duas últimas formam onset inseparável
+          const lastTwo = tokens[nextV - 2].lower + tokens[nextV - 1].lower;
+          const splitAt = inseparableOnsets.has(lastTwo) ? nextV - 2 : nextV - 1;
+          for (let k = idx + 1; k < splitAt; k++) {
+            current += tokens[k].text;
+          }
+          idx = splitAt - 1;
+          result.push(current);
+          current = '';
+        }
+      }
+
+      if (current) result.push(current);
+      return result.length ? result : [word];
+    }
+
+    // =========================================================================
+    // 3. ESTADO GLOBAL DA APLICAÇÃO
+    // =========================================================================
+    let isDarkTheme = true;
+    let layoutMode = 'stack'; // 'stack' | 'side' | 'cascade'
+    let activeStackPage = 0;
+    let depthFocusEnabled = false;
+
+    const pages = [];   // Array de objetos Page
+    const blocks = [];  // Array de objetos TextBlock
+    let selectedBlocks = [];
+    let nextId = 1;
+
+    // Estado de arraste e interação
+    let isDraggingBlock = false;
+    let dragBlock = null;
+    let dragPlane = new THREE.Plane();
+    let dragOffset = new THREE.Vector3();
+    let dragStartMouseY = 0;
+    let dragStartZ = 0;
+    let lastClickTime = 0;
+    let lastClickBlock = null;
+
+    // Animação de câmera
+    let cameraTargetPos = null;
+    let controlsTargetPos = null;
+
+    // =========================================================================
+    // 4. INICIALIZAÇÃO DO THREE.JS
+    // =========================================================================
+    const container = document.getElementById('canvas-container');
+    const scene = new THREE.Scene();
+
+    const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.1, 120);
+    camera.position.set(0, 1.4, 11.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.07;
+    controls.maxDistance = 42;
+    controls.minDistance = 1.5;
+    controls.target.set(0, 0.2, 0);
+
+    // Iluminação suave
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.9);
+    scene.add(ambientLight);
+    const dirLight = new THREE.DirectionalLight(0xe0f2fe, 0.6);
+    dirLight.position.set(6, 12, 10);
+    scene.add(dirLight);
+
+    // Grade sutil no chão e eixos discretos
+    const floorY = -4.2;
+    let gridHelper = new THREE.GridHelper(36, 36, 0x38bdf8, 0x1e293b);
+    gridHelper.position.y = floorY;
+    gridHelper.material.transparent = true;
+    gridHelper.material.opacity = 0.25;
+    scene.add(gridHelper);
+
+    const axesGroup = new THREE.Group();
+    axesGroup.position.set(-10, floorY + 0.02, -8);
+    const axesHelper = new THREE.AxesHelper(2.2);
+    axesHelper.material.transparent = true;
+    axesHelper.material.opacity = 0.55;
+    axesGroup.add(axesHelper);
+    scene.add(axesGroup);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+
+    // =========================================================================
+    // 5. RENDERIZAÇÃO HIGH-DPI DE CARTÕES DE TEXTO (CANVAS 2D)
+    // =========================================================================
+    function createCardTexture(text, levelKey, isSelected) {
+      const cfg = LEVELS[levelKey];
+      const scale = 3; // High-DPI para nitidez em qualquer zoom
+
+      // Dimensões dinâmicas por nível
+      let maxWidthPx = 680;
+      let fontSize = 26;
+      let padX = 28;
+      let padY = 22;
+      let lineHeight = 36;
+
+      if (levelKey === 'sentence') {
+        maxWidthPx = 560;
+        fontSize = 25;
+        padX = 24;
+        padY = 18;
+        lineHeight = 34;
+      } else if (levelKey === 'word') {
+        maxWidthPx = 360;
+        fontSize = 30;
+        padX = 22;
+        padY = 16;
+        lineHeight = 38;
+      } else if (levelKey === 'syllable') {
+        maxWidthPx = 220;
+        fontSize = 34;
+        padX = 20;
+        padY = 16;
+        lineHeight = 40;
+      } else if (levelKey === 'letter') {
+        maxWidthPx = 120;
+        fontSize = 42;
+        padX = 18;
+        padY = 16;
+        lineHeight = 46;
+      }
+
+      // Medição de texto e quebra de linha
+      const measureCanvas = document.createElement('canvas');
+      const mCtx = measureCanvas.getContext('2d');
+      mCtx.font = `500 ${fontSize}px Inter, sans-serif`;
+
+      const words = text.split(/\s+/);
+      const lines = [];
+      let currentLine = '';
+
+      if (levelKey === 'word' || levelKey === 'syllable' || levelKey === 'letter') {
+        lines.push(text);
+      } else {
+        for (const w of words) {
+          const test = currentLine ? `${currentLine} ${w}` : w;
+          if (mCtx.measureText(test).width > maxWidthPx - padX * 2 && currentLine) {
+            lines.push(currentLine);
+            currentLine = w;
+          } else {
+            currentLine = test;
+          }
+        }
+        if (currentLine) lines.push(currentLine);
+      }
+
+      let contentWidth = 0;
+      for (const l of lines) {
+        contentWidth = Math.max(contentWidth, mCtx.measureText(l).width);
+      }
+
+      const badgeSpace = (levelKey === 'paragraph' || levelKey === 'sentence') ? 24 : 16;
+      const widthPx = Math.max(
+        levelKey === 'letter' ? 84 : (levelKey === 'syllable' ? 110 : 140),
+        Math.min(maxWidthPx, Math.ceil(contentWidth + padX * 2 + 12))
+      );
+      const heightPx = Math.ceil(lines.length * lineHeight + padY * 2 + badgeSpace);
+
+      const canvas = document.createElement('canvas');
+      canvas.width = widthPx * scale;
+      canvas.height = heightPx * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(scale, scale);
+
+      const radius = 18;
+
+      // Fundo do cartão com bordas arredondadas
+      ctx.beginPath();
+      ctx.roundRect(4, 4, widthPx - 8, heightPx - 8, radius);
+      ctx.fillStyle = isDarkTheme ? cfg.bgDark : cfg.bgLight;
+      ctx.fill();
+
+      // Borda colorida por nível (mais brilhante quando selecionado)
+      ctx.lineWidth = isSelected ? 4.5 : 2.2;
+      ctx.strokeStyle = isSelected ? '#ffffff' : cfg.color;
+      ctx.stroke();
+
+      if (isSelected) {
+        ctx.beginPath();
+        ctx.roundRect(7, 7, widthPx - 14, heightPx - 14, radius - 3);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = cfg.color;
+        ctx.stroke();
+      }
+
+      // Badge discreto no topo esquerdo
+      ctx.fillStyle = cfg.color;
+      ctx.beginPath();
+      ctx.arc(padX, padY + 2, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.font = `700 11px Inter, sans-serif`;
+      ctx.fillStyle = cfg.color;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(cfg.label.toUpperCase(), padX + 11, padY + 2);
+
+      // Texto principal
+      ctx.font = `500 ${fontSize}px Inter, sans-serif`;
+      ctx.fillStyle = isDarkTheme ? '#f8fafc' : '#0f172a';
+      ctx.textBaseline = 'top';
+
+      const textStartY = padY + badgeSpace;
+      const isCentered = (levelKey === 'word' || levelKey === 'syllable' || levelKey === 'letter');
+      if (isCentered) ctx.textAlign = 'center';
+
+      lines.forEach((line, idx) => {
+        const xPos = isCentered ? widthPx / 2 : padX;
+        ctx.fillText(line, xPos, textStartY + idx * lineHeight);
+      });
+
+      const texture = new THREE.CanvasTexture(canvas);
+      texture.colorSpace = THREE.SRGBColorSpace;
+      texture.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      texture.needsUpdate = true;
+
+      // Converte pixels para unidades 3D (escala consistente)
+      const worldWidth = widthPx / 125;
+      const worldHeight = heightPx / 125;
+
+      return { texture, worldWidth, worldHeight };
+    }
+
+    // =========================================================================
+    // 6. PÁGINAS 3D (LÂMINAS TRANSLÚCIDAS)
+    // =========================================================================
+    function createPageTexture(title) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1024;
+      canvas.height = 1280;
+      const ctx = canvas.getContext('2d');
+
+      ctx.beginPath();
+      ctx.roundRect(12, 12, 1000, 1256, 36);
+      ctx.fillStyle = isDarkTheme ? 'rgba(30, 41, 59, 0.34)' : 'rgba(255, 255, 255, 0.45)';
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = isDarkTheme ? 'rgba(148, 163, 184, 0.25)' : 'rgba(100, 116, 139, 0.28)';
+      ctx.stroke();
+
+      // Cabeçalho da página
+      ctx.font = '600 26px Inter, sans-serif';
+      ctx.fillStyle = isDarkTheme ? 'rgba(226, 232, 240, 0.75)' : 'rgba(30, 41, 59, 0.78)';
+      ctx.fillText(title, 48, 66);
+
+      ctx.beginPath();
+      ctx.moveTo(48, 92);
+      ctx.lineTo(976, 92);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : 'rgba(100, 116, 139, 0.2)';
+      ctx.stroke();
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    }
+
+    function createPage(title, index) {
+      const width = 6.4;
+      const height = 8.0;
+      const geo = new THREE.PlaneGeometry(width, height);
+      const mat = new THREE.MeshBasicMaterial({
+        map: createPageTexture(title),
+        transparent: true,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      scene.add(mesh);
+
+      const pageObj = {
+        id: `page-${nextId++}`,
+        index,
+        title,
+        width,
+        height,
+        mesh,
+        targetPos: new THREE.Vector3(),
+        targetRot: new THREE.Euler(0, 0, 0)
+      };
+
+      pages.push(pageObj);
+      return pageObj;
+    }
+
+    // =========================================================================
+    // 7. BLOCOS DE TEXTO 3D E FIOS DE REFERÊNCIA
+    // =========================================================================
+    function createTextBlock({ text, level = 'paragraph', pageId = null, position = new THREE.Vector3(), localOffset = null, familyId = null, parentLevel = null }) {
+      const id = `blk-${nextId++}`;
+      const { texture, worldWidth, worldHeight } = createCardTexture(text, level, false);
+
+      const geo = new THREE.PlaneGeometry(worldWidth, worldHeight);
+      const mat = new THREE.MeshBasicMaterial({
+        map: texture,
+        transparent: true,
+        opacity: 1,
+        side: THREE.DoubleSide
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(position);
+      scene.add(mesh);
+
+      // Linha de referência tênue conectando à página de origem
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+      const lineMat = new THREE.LineBasicMaterial({
+        color: LEVELS[level].color,
+        transparent: true,
+        opacity: 0.25
+      });
+      const tetherLine = new THREE.Line(lineGeo, lineMat);
+      scene.add(tetherLine);
+
+      const block = {
+        id,
+        text,
+        level,
+        pageId,
+        anchored: pageId !== null,
+        localOffset: localOffset ? localOffset.clone() : new THREE.Vector3(0, 0, 0.14),
+        familyId,
+        parentLevel,
+        mesh,
+        tetherLine,
+        worldWidth,
+        worldHeight,
+        targetPos: position.clone(),
+        targetScale: 1,
+        isAnimating: false
+      };
+
+      mesh.userData.block = block;
+      blocks.push(block);
+      return block;
+    }
+
+    function refreshBlockTexture(block) {
+      const isSelected = selectedBlocks.includes(block);
+      const { texture, worldWidth, worldHeight } = createCardTexture(block.text, block.level, isSelected);
+
+      if (block.mesh.material.map) block.mesh.material.map.dispose();
+      block.mesh.material.map = texture;
+      block.mesh.material.needsUpdate = true;
+
+      if (Math.abs(block.worldWidth - worldWidth) > 0.01 || Math.abs(block.worldHeight - worldHeight) > 0.01) {
+        block.mesh.geometry.dispose();
+        block.mesh.geometry = new THREE.PlaneGeometry(worldWidth, worldHeight);
+        block.worldWidth = worldWidth;
+        block.worldHeight = worldHeight;
+      }
+    }
+
+    function removeBlock(block) {
+      scene.remove(block.mesh);
+      scene.remove(block.tetherLine);
+      block.mesh.geometry.dispose();
+      if (block.mesh.material.map) block.mesh.material.map.dispose();
+      block.mesh.material.dispose();
+      block.tetherLine.geometry.dispose();
+      block.tetherLine.material.dispose();
+
+      const idx = blocks.indexOf(block);
+      if (idx !== -1) blocks.splice(idx, 1);
+
+      const sIdx = selectedBlocks.indexOf(block);
+      if (sIdx !== -1) selectedBlocks.splice(sIdx, 1);
+    }
+
+    // =========================================================================
+    // 8. LAYOUTS DE PÁGINAS (EMPILHADAS, LADO A LADO, CASCATA)
+    // =========================================================================
+    function updatePageLayoutTargets() {
+      const count = pages.length;
+
+      pages.forEach((p, idx) => {
+        if (layoutMode === 'stack') {
+          // Página ativa na frente (z = 0), demais empilhadas atrás
+          const rel = (idx - activeStackPage + count) % count;
+          p.targetPos.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
+          p.targetRot.set(0, 0, 0);
+        } else if (layoutMode === 'side') {
+          // Mural curvo ergonômico
+          const spacing = 7.2;
+          const offset = (idx - (count - 1) / 2);
+          const angle = offset * 0.16;
+          p.targetPos.set(offset * spacing, 0, -Math.abs(offset) * 1.1);
+          p.targetRot.set(0, -angle, 0);
+        } else if (layoutMode === 'cascade') {
+          // Cascata vertical (abaixo umas das outras)
+          p.targetPos.set(0, -idx * 8.8 + 1.5, 0);
+          p.targetRot.set(0, 0, 0);
+        }
+      });
+
+      // Atualiza posição alvo dos blocos ancorados
+      blocks.forEach((blk) => {
+        if (blk.anchored && blk.pageId) {
+          const page = pages.find((p) => p.id === blk.pageId);
+          if (page) {
+            const worldOffset = blk.localOffset.clone().applyEuler(page.targetRot);
+            blk.targetPos.copy(page.targetPos).add(worldOffset);
+            blk.isAnimating = true;
+          }
+        }
+      });
+
+      // Atualiza indicador de pilha
+      const indicator = document.getElementById('stack-page-indicator');
+      if (indicator) indicator.textContent = `Pág ${activeStackPage + 1}/${pages.length}`;
+      const stackControls = document.getElementById('stack-controls');
+      if (stackControls) stackControls.style.display = layoutMode === 'stack' ? 'flex' : 'none';
+    }
+
+    // =========================================================================
+    // 9. QUEBRA GRANULAR E REAGRUPAMENTO
+    // =========================================================================
+    function splitSelectedBlock() {
+      if (selectedBlocks.length !== 1) return;
+      const blk = selectedBlocks[0];
+      const nextLevel = LEVELS[blk.level].next;
+      if (!nextLevel) {
+        showToast('Nível mínimo atingido (Letra).');
+        return;
+      }
+
+      let pieces = [];
+      if (blk.level === 'paragraph') {
+        pieces = blk.text.match(/[^.!?]+[.!?]*/g)?.map((s) => s.trim()).filter(Boolean) || [blk.text];
+      } else if (blk.level === 'sentence') {
+        pieces = blk.text.split(/\s+/).filter(Boolean);
+      } else if (blk.level === 'word') {
+        pieces = splitSyllablesPT(blk.text);
+      } else if (blk.level === 'syllable') {
+        pieces = Array.from(blk.text);
+      }
+
+      if (pieces.length <= 1 && blk.level !== 'syllable') {
+        showToast('Este bloco não possui subdivisões suficientes neste nível.');
+        return;
+      }
+
+      const originPos = blk.mesh.position.clone();
+      const originPageId = blk.pageId;
+      const familyId = `fam-${nextId++}`;
+      const parentLevel = blk.level;
+
+      // Remove o bloco pai e gera os filhos expandidos no espaço
+      removeBlock(blk);
+
+      const newChildren = [];
+      const cols = nextLevel === 'sentence' ? 1 : Math.min(pieces.length, nextLevel === 'word' ? 4 : 6);
+      const spacingX = nextLevel === 'word' ? 1.85 : (nextLevel === 'syllable' ? 1.15 : 0.85);
+      const spacingY = nextLevel === 'sentence' ? 1.45 : 0.95;
+
+      pieces.forEach((pieceText, idx) => {
+        const col = idx % cols;
+        const row = Math.floor(idx / cols);
+        const totalRows = Math.ceil(pieces.length / cols);
+
+        const targetX = originPos.x + (col - (cols - 1) / 2) * spacingX;
+        const targetY = originPos.y - (row - (totalRows - 1) / 2) * spacingY;
+        const targetZ = originPos.z + 0.45; // Avança ligeiramente em Z para destaque
+
+        const child = createTextBlock({
+          text: pieceText,
+          level: nextLevel,
+          pageId: originPageId,
+          position: originPos.clone(),
+          familyId,
+          parentLevel
+        });
+
+        child.anchored = false; // Fica livre para manipulação espacial
+        child.targetPos.set(targetX, targetY, targetZ);
+        child.isAnimating = true;
+        newChildren.push(child);
+      });
+
+      setSelection(newChildren.length ? [newChildren[0]] : []);
+      showToast(`Quebrado em ${pieces.length} ${LEVELS[nextLevel].label.toLowerCase()}(s).`);
+    }
+
+    function regroupFamily() {
+      if (selectedBlocks.length === 0) return;
+      const famId = selectedBlocks[0].familyId;
+      if (!famId) {
+        showToast('Este bloco não pertence a uma família quebrada.');
+        return;
+      }
+
+      const siblings = blocks.filter((b) => b.familyId === famId);
+      if (siblings.length === 0) return;
+
+      // Ordena pela nova posição espacial: cima para baixo (Y desc), esquerda para direita (X asc)
+      siblings.sort((a, b) => {
+        if (Math.abs(a.mesh.position.y - b.mesh.position.y) > 0.45) {
+          return b.mesh.position.y - a.mesh.position.y;
+        }
+        return a.mesh.position.x - b.mesh.position.x;
+      });
+
+      const parentLevel = siblings[0].parentLevel || 'paragraph';
+      const separator = (siblings[0].level === 'syllable' || siblings[0].level === 'letter') ? '' : ' ';
+      const combinedText = siblings.map((s) => s.text).join(separator).replace(/\s+/g, ' ').trim();
+
+      // Calcula centroide espacial
+      const center = new THREE.Vector3();
+      siblings.forEach((s) => center.add(s.mesh.position));
+      center.divideScalar(siblings.length);
+
+      const pageId = siblings[0].pageId;
+      siblings.forEach((s) => removeBlock(s));
+
+      const rebuilt = createTextBlock({
+        text: combinedText,
+        level: parentLevel,
+        pageId,
+        position: center
+      });
+      rebuilt.anchored = false;
+
+      setSelection([rebuilt]);
+      showToast(`Família reagrupada como ${LEVELS[parentLevel].label}.`);
+    }
+
+    function mergeSelectedBlocks() {
+      if (selectedBlocks.length < 2) {
+        showToast('Use Shift + Clique para selecionar 2 ou mais blocos.');
+        return;
+      }
+
+      const toMerge = [...selectedBlocks];
+      toMerge.sort((a, b) => {
+        if (Math.abs(a.mesh.position.y - b.mesh.position.y) > 0.45) {
+          return b.mesh.position.y - a.mesh.position.y;
+        }
+        return a.mesh.position.x - b.mesh.position.x;
+      });
+
+      const allSubWord = toMerge.every((b) => b.level === 'syllable' || b.level === 'letter');
+      const sep = allSubWord ? '' : ' ';
+      const mergedText = toMerge.map((b) => b.text).join(sep).replace(/\s+/g, ' ').trim();
+
+      const center = new THREE.Vector3();
+      toMerge.forEach((b) => center.add(b.mesh.position));
+      center.divideScalar(toMerge.length);
+
+      const newLevel = allSubWord ? 'word' : (mergedText.length > 90 ? 'paragraph' : 'sentence');
+      const pageId = toMerge[0].pageId;
+
+      toMerge.forEach((b) => removeBlock(b));
+
+      const merged = createTextBlock({
+        text: mergedText,
+        level: newLevel,
+        pageId,
+        position: center
+      });
+      merged.anchored = false;
+
+      setSelection([merged]);
+      showToast(`${toMerge.length} blocos unidos em um novo bloco.`);
+    }
+
+    // =========================================================================
+    // 10. SELEÇÃO, INSPETOR ESPACIAL E CONTROLES DE UI
+    // =========================================================================
+    function setSelection(newSel) {
+      const prev = [...selectedBlocks];
+      selectedBlocks = newSel;
+
+      const affected = new Set([...prev, ...selectedBlocks]);
+      affected.forEach((b) => {
+        if (blocks.includes(b)) refreshBlockTexture(b);
+      });
+
+      updateInspectorUI();
+      updateActionButtons();
+    }
+
+    function updateActionButtons() {
+      const count = selectedBlocks.length;
+      const single = count === 1 ? selectedBlocks[0] : null;
+
+      document.getElementById('btn-split').disabled = !(single && LEVELS[single.level].next);
+      document.getElementById('btn-regroup').disabled = !(count >= 1 && selectedBlocks[0].familyId);
+      document.getElementById('btn-merge').disabled = count < 2;
+      document.getElementById('btn-edit-block').disabled = count !== 1;
+      document.getElementById('btn-delete-block').disabled = count === 0;
+    }
+
+    function updateInspectorUI() {
+      const emptyEl = document.getElementById('inspector-empty');
+      const contentEl = document.getElementById('inspector-content');
+
+      if (selectedBlocks.length === 0) {
+        emptyEl.classList.remove('hidden');
+        contentEl.classList.add('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      contentEl.classList.remove('hidden');
+
+      const blk = selectedBlocks[0];
+      const cfg = LEVELS[blk.level];
+
+      const badge = document.getElementById('insp-level-badge');
+      badge.textContent = cfg.label;
+      badge.style.color = cfg.color;
+      badge.style.borderColor = cfg.color;
+
+      document.getElementById('insp-selection-count').textContent =
+        selectedBlocks.length > 1 ? `${selectedBlocks.length} selecionados` : (blk.anchored ? 'Ancorado' : 'Flutuante');
+
+      document.getElementById('insp-preview').textContent = blk.text;
+
+      syncInspectorSliders(blk);
+    }
+
+    function syncInspectorSliders(blk) {
+      if (!blk) return;
+      const p = blk.mesh.position;
+      const s = blk.mesh.scale.x;
+
+      document.getElementById('slider-x').value = p.x.toFixed(2);
+      document.getElementById('slider-y').value = p.y.toFixed(2);
+      document.getElementById('slider-z').value = p.z.toFixed(2);
+      document.getElementById('slider-scale').value = s.toFixed(2);
+
+      document.getElementById('val-x').textContent = p.x.toFixed(2);
+      document.getElementById('val-y').textContent = p.y.toFixed(2);
+      document.getElementById('val-z').textContent = p.z.toFixed(2);
+      document.getElementById('val-scale').textContent = `${s.toFixed(2)}x`;
+    }
+
+    // =========================================================================
+    // 11. INTERAÇÃO COM MOUSE / TOQUE (ARRASTAR X, Y, Z E CLIQUE DUPLO)
+    // =========================================================================
+    function updatePointer(clientX, clientY) {
+      pointer.x = (clientX / window.innerWidth) * 2 - 1;
+      pointer.y = -(clientY / window.innerHeight) * 2 + 1;
+    }
+
+    function getHitBlock(clientX, clientY) {
+      updatePointer(clientX, clientY);
+      raycaster.setFromCamera(pointer, camera);
+      const meshes = blocks.map((b) => b.mesh);
+      const intersects = raycaster.intersectObjects(meshes, false);
+      return intersects.length > 0 ? intersects[0] : null;
+    }
+
+    renderer.domElement.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return; // Apenas botão esquerdo
+
+      const hit = getHitBlock(e.clientX, e.clientY);
+      if (!hit) {
+        if (!e.shiftKey) setSelection([]);
+        return;
+      }
+
+      const blk = hit.object.userData.block;
+      const now = performance.now();
+
+      // Detecta clique duplo para quebrar
+      if (lastClickBlock === blk && now - lastClickTime < 320 && !e.shiftKey) {
+        setSelection([blk]);
+        splitSelectedBlock();
+        lastClickBlock = null;
+        return;
+      }
+      lastClickBlock = blk;
+      lastClickTime = now;
+
+      // Multiseleção com Shift + Clique
+      if (e.shiftKey) {
+        if (selectedBlocks.includes(blk)) {
+          setSelection(selectedBlocks.filter((b) => b !== blk));
+        } else {
+          setSelection([...selectedBlocks, blk]);
+        }
+      } else if (!selectedBlocks.includes(blk)) {
+        setSelection([blk]);
+      }
+
+      // Inicia arraste do bloco
+      isDraggingBlock = true;
+      dragBlock = blk;
+      dragBlock.isAnimating = false;
+      dragBlock.anchored = false; // Solta da página ao arrastar
+      controls.enabled = false;
+
+      // Plano paralelo à câmera passando pelo bloco
+      const camDir = new THREE.Vector3();
+      camera.getWorldDirection(camDir);
+      dragPlane.setFromNormalAndCoplanarPoint(camDir.negate(), blk.mesh.position);
+
+      const intersectPoint = new THREE.Vector3();
+      raycaster.ray.intersectPlane(dragPlane, intersectPoint);
+      dragOffset.copy(blk.mesh.position).sub(intersectPoint);
+
+      dragStartMouseY = e.clientY;
+      dragStartZ = blk.mesh.position.z;
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDraggingBlock || !dragBlock) return;
+
+      if (e.shiftKey) {
+        // Shift + Arrastar controla profundidade (Eixo Z)
+        const dy = dragStartMouseY - e.clientY;
+        dragBlock.mesh.position.z = THREE.MathUtils.clamp(dragStartZ + dy * 0.025, -14, 10);
+      } else {
+        updatePointer(e.clientX, e.clientY);
+        raycaster.setFromCamera(pointer, camera);
+        const intersectPoint = new THREE.Vector3();
+        if (raycaster.ray.intersectPlane(dragPlane, intersectPoint)) {
+          const newPos = intersectPoint.add(dragOffset);
+          dragBlock.mesh.position.x = newPos.x;
+          dragBlock.mesh.position.y = newPos.y;
+          dragStartMouseY = e.clientY;
+          dragStartZ = dragBlock.mesh.position.z;
+        }
+      }
+
+      dragBlock.targetPos.copy(dragBlock.mesh.position);
+      syncInspectorSliders(dragBlock);
+    });
+
+    window.addEventListener('pointerup', () => {
+      if (isDraggingBlock) {
+        isDraggingBlock = false;
+        dragBlock = null;
+        controls.enabled = true;
+        updateInspectorUI();
+      }
+    });
+
+    // Scroll enquanto arrasta empurra/puxa em Z
+    window.addEventListener('wheel', (e) => {
+      if (isDraggingBlock && dragBlock) {
+        e.preventDefault();
+        dragBlock.mesh.position.z = THREE.MathUtils.clamp(dragBlock.mesh.position.z - e.deltaY * 0.004, -14, 10);
+        dragBlock.targetPos.copy(dragBlock.mesh.position);
+        dragStartZ = dragBlock.mesh.position.z;
+        syncInspectorSliders(dragBlock);
+      }
+    }, { passive: false });
+
+    // Atalhos de Teclado
+    window.addEventListener('keydown', (e) => {
+      if (document.activeElement.tagName === 'TEXTAREA' || document.activeElement.tagName === 'INPUT') return;
+
+      if (e.code === 'Space' && selectedBlocks.length === 1) {
+        e.preventDefault();
+        splitSelectedBlock();
+      } else if ((e.key === 'w' || e.key === 'W' || e.key === 'q' || e.key === 'Q') && selectedBlocks.length > 0) {
+        selectedBlocks.forEach((b) => {
+          b.anchored = false;
+          b.isAnimating = false;
+          b.mesh.position.z -= 0.35;
+          b.targetPos.copy(b.mesh.position);
+        });
+        syncInspectorSliders(selectedBlocks[0]);
+      } else if ((e.key === 's' || e.key === 'S' || e.key === 'e' || e.key === 'E') && selectedBlocks.length > 0) {
+        selectedBlocks.forEach((b) => {
+          b.anchored = false;
+          b.isAnimating = false;
+          b.mesh.position.z += 0.35;
+          b.targetPos.copy(b.mesh.position);
+        });
+        syncInspectorSliders(selectedBlocks[0]);
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && selectedBlocks.length > 0) {
+        const toDel = [...selectedBlocks];
+        toDel.forEach((b) => removeBlock(b));
+        setSelection([]);
+        showToast('Bloco(s) removido(s).');
+      }
+    });
+
+    // =========================================================================
+    // 12. EVENTOS DOS BOTÕES DA INTERFACE
+    // =========================================================================
+    function setLayout(mode) {
+      layoutMode = mode;
+      document.getElementById('btn-layout-stack').classList.toggle('active', mode === 'stack');
+      document.getElementById('btn-layout-side').classList.toggle('active', mode === 'side');
+      document.getElementById('btn-layout-cascade').classList.toggle('active', mode === 'cascade');
+      updatePageLayoutTargets();
+
+      if (mode === 'side') {
+        cameraTargetPos = new THREE.Vector3(0, 1.2, 16.5);
+        controlsTargetPos = new THREE.Vector3(0, 0, 0);
+      } else if (mode === 'cascade') {
+        cameraTargetPos = new THREE.Vector3(0, -2.5, 16);
+        controlsTargetPos = new THREE.Vector3(0, -3.5, 0);
+      } else {
+        cameraTargetPos = new THREE.Vector3(0, 1.4, 11.5);
+        controlsTargetPos = new THREE.Vector3(0, 0.2, 0);
+      }
+    }
+
+    document.getElementById('btn-layout-stack').addEventListener('click', () => setLayout('stack'));
+    document.getElementById('btn-layout-side').addEventListener('click', () => setLayout('side'));
+    document.getElementById('btn-layout-cascade').addEventListener('click', () => setLayout('cascade'));
+
+    document.getElementById('btn-prev-page').addEventListener('click', () => {
+      activeStackPage = (activeStackPage - 1 + pages.length) % pages.length;
+      updatePageLayoutTargets();
+    });
+
+    document.getElementById('btn-next-page').addEventListener('click', () => {
+      activeStackPage = (activeStackPage + 1) % pages.length;
+      updatePageLayoutTargets();
+    });
+
+    // Câmera
+    document.getElementById('btn-cam-macro').addEventListener('click', () => {
+      cameraTargetPos = new THREE.Vector3(0, 4.5, 23);
+      controlsTargetPos = new THREE.Vector3(0, layoutMode === 'cascade' ? -6 : 0, -2);
+    });
+
+    document.getElementById('btn-cam-focus').addEventListener('click', () => {
+      if (selectedBlocks.length === 0) {
+        showToast('Selecione um bloco para focar.');
+        return;
+      }
+      const p = selectedBlocks[0].mesh.position;
+      cameraTargetPos = new THREE.Vector3(p.x, p.y + 0.3, p.z + 5.2);
+      controlsTargetPos = p.clone();
+    });
+
+    document.getElementById('btn-cam-reset').addEventListener('click', () => {
+      cameraTargetPos = new THREE.Vector3(0, 1.4, 11.5);
+      controlsTargetPos = new THREE.Vector3(0, 0.2, 0);
+    });
+
+    // Foco em Profundidade Z
+    document.getElementById('btn-depth-focus').addEventListener('click', (e) => {
+      depthFocusEnabled = !depthFocusEnabled;
+      e.currentTarget.classList.toggle('active', depthFocusEnabled);
+      e.currentTarget.textContent = `Foco Z: ${depthFocusEnabled ? 'On' : 'Off'}`;
+    });
+
+    // Alternar Tema (Espaço Escuro vs Ambiente AR Simulado)
+    document.getElementById('btn-theme-toggle').addEventListener('click', (e) => {
+      isDarkTheme = !isDarkTheme;
+      document.body.classList.toggle('theme-dark', isDarkTheme);
+      document.body.classList.toggle('theme-ar', !isDarkTheme);
+      e.currentTarget.textContent = isDarkTheme ? 'AR Claro' : 'Espaço Escuro';
+
+      // Atualiza grade, páginas e cartões
+      scene.remove(gridHelper);
+      gridHelper = new THREE.GridHelper(36, 36, isDarkTheme ? 0x38bdf8 : 0x0284c7, isDarkTheme ? 0x1e293b : 0x94a3b8);
+      gridHelper.position.y = floorY;
+      gridHelper.material.transparent = true;
+      gridHelper.material.opacity = isDarkTheme ? 0.25 : 0.32;
+      scene.add(gridHelper);
+
+      pages.forEach((p) => {
+        if (p.mesh.material.map) p.mesh.material.map.dispose();
+        p.mesh.material.map = createPageTexture(p.title);
+        p.mesh.material.needsUpdate = true;
+      });
+      blocks.forEach((b) => refreshBlockTexture(b));
+    });
+
+    // Sliders do Inspetor Espacial
+    ['x', 'y', 'z'].forEach((axis) => {
+      document.getElementById(`slider-${axis}`).addEventListener('input', (e) => {
+        if (selectedBlocks.length === 0) return;
+        const val = parseFloat(e.target.value);
+        const blk = selectedBlocks[0];
+        blk.anchored = false;
+        blk.isAnimating = false;
+        blk.mesh.position[axis] = val;
+        blk.targetPos.copy(blk.mesh.position);
+        document.getElementById(`val-${axis}`).textContent = val.toFixed(2);
+      });
+    });
+
+    document.getElementById('slider-scale').addEventListener('input', (e) => {
+      if (selectedBlocks.length === 0) return;
+      const val = parseFloat(e.target.value);
+      selectedBlocks.forEach((b) => {
+        b.mesh.scale.setScalar(val);
+        b.targetScale = val;
+      });
+      document.getElementById('val-scale').textContent = `${val.toFixed(2)}x`;
+    });
+
+    document.getElementById('btn-bring-front').addEventListener('click', () => {
+      if (selectedBlocks.length === 0) return;
+      selectedBlocks.forEach((b) => {
+        b.anchored = false;
+        b.targetPos.set(b.mesh.position.x, b.mesh.position.y, 2.2);
+        b.isAnimating = true;
+      });
+    });
+
+    document.getElementById('btn-send-back').addEventListener('click', () => {
+      if (selectedBlocks.length === 0) return;
+      selectedBlocks.forEach((b) => {
+        b.anchored = false;
+        b.targetPos.set(b.mesh.position.x, b.mesh.position.y, -4.5);
+        b.isAnimating = true;
+      });
+    });
+
+    document.getElementById('btn-anchor-page').addEventListener('click', () => {
+      if (selectedBlocks.length === 0) return;
+      const blk = selectedBlocks[0];
+      let nearest = pages[0];
+      let minDist = Infinity;
+      pages.forEach((p) => {
+        const d = p.mesh.position.distanceTo(blk.mesh.position);
+        if (d < minDist) {
+          minDist = d;
+          nearest = p;
+        }
+      });
+
+      blk.pageId = nearest.id;
+      blk.anchored = true;
+      const invRot = new THREE.Euler(-nearest.targetRot.x, -nearest.targetRot.y, -nearest.targetRot.z);
+      const rel = blk.mesh.position.clone().sub(nearest.mesh.position).applyEuler(invRot);
+      blk.localOffset.set(
+        THREE.MathUtils.clamp(rel.x, -2.2, 2.2),
+        THREE.MathUtils.clamp(rel.y, -3.2, 2.8),
+        0.15
+      );
+      updatePageLayoutTargets();
+      updateInspectorUI();
+      showToast(`Ancorado na ${nearest.title.split('—')[0].trim()}.`);
+    });
+
+    // Ações contextuais
+    document.getElementById('btn-split').addEventListener('click', splitSelectedBlock);
+    document.getElementById('btn-regroup').addEventListener('click', regroupFamily);
+    document.getElementById('btn-merge').addEventListener('click', mergeSelectedBlocks);
+
+    document.getElementById('btn-delete-block').addEventListener('click', () => {
+      const toDel = [...selectedBlocks];
+      toDel.forEach((b) => removeBlock(b));
+      setSelection([]);
+      showToast('Bloco(s) removido(s).');
+    });
+
+    // Recolher Inspetor e Atalhos
+    document.getElementById('btn-toggle-inspector').addEventListener('click', (e) => {
+      const body = document.getElementById('inspector-body');
+      const hidden = body.classList.toggle('hidden');
+      e.currentTarget.textContent = hidden ? '+' : '−';
+    });
+
+    document.getElementById('btn-toggle-shortcuts').addEventListener('click', (e) => {
+      const body = document.getElementById('shortcuts-body');
+      const hidden = body.classList.toggle('hidden');
+      e.currentTarget.textContent = hidden ? '+' : '−';
+    });
+
+    // =========================================================================
+    // 13. MODAL (NOVO BLOCO / EDITAR TEXTO)
+    // =========================================================================
+    let modalMode = 'new'; // 'new' | 'edit'
+    const modalBackdrop = document.getElementById('modal-backdrop');
+    const modalTextarea = document.getElementById('modal-textarea');
+
+    function openModal(mode) {
+      modalMode = mode;
+      document.getElementById('modal-title').textContent = mode === 'new' ? 'Novo Bloco / Colar Texto' : 'Editar Texto do Bloco';
+      document.getElementById('modal-new-options').style.display = mode === 'new' ? 'flex' : 'none';
+      modalTextarea.value = mode === 'edit' && selectedBlocks[0] ? selectedBlocks[0].text : '';
+      modalBackdrop.classList.remove('hidden');
+      modalBackdrop.classList.add('flex');
+      setTimeout(() => modalTextarea.focus(), 50);
+    }
+
+    function closeModal() {
+      modalBackdrop.classList.add('hidden');
+      modalBackdrop.classList.remove('flex');
+    }
+
+    document.getElementById('btn-new-block').addEventListener('click', () => openModal('new'));
+    document.getElementById('btn-edit-block').addEventListener('click', () => {
+      if (selectedBlocks.length === 1) openModal('edit');
+    });
+    document.getElementById('btn-modal-close').addEventListener('click', closeModal);
+    document.getElementById('btn-modal-cancel').addEventListener('click', closeModal);
+
+    document.getElementById('btn-modal-confirm').addEventListener('click', () => {
+      const val = modalTextarea.value.trim();
+      if (!val) {
+        showToast('Digite algum texto antes de confirmar.');
+        return;
+      }
+
+      if (modalMode === 'edit' && selectedBlocks[0]) {
+        selectedBlocks[0].text = val;
+        refreshBlockTexture(selectedBlocks[0]);
+        updateInspectorUI();
+        showToast('Texto atualizado.');
+      } else {
+        const chosen = document.querySelector('input[name="new-mode"]:checked').value;
+        if (chosen === 'page') {
+          const newPage = createPage(`Página ${pages.length + 1} — Nova Seção`, pages.length);
+          const paras = val.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+          paras.forEach((pText, idx) => {
+            createTextBlock({
+              text: pText,
+              level: 'paragraph',
+              pageId: newPage.id,
+              position: new THREE.Vector3(0, 1.5 - idx * 2.2, 0),
+              localOffset: new THREE.Vector3(0, 1.6 - idx * 2.2, 0.15)
+            });
+          });
+          activeStackPage = pages.length - 1;
+          updatePageLayoutTargets();
+          showToast('Nova página criada no espaço.');
+        } else {
+          const blk = createTextBlock({
+            text: val,
+            level: val.length > 90 ? 'paragraph' : (val.includes(' ') ? 'sentence' : 'word'),
+            pageId: pages[activeStackPage]?.id || null,
+            position: new THREE.Vector3(0, 0.5, 1.8)
+          });
+          blk.anchored = false;
+          setSelection([blk]);
+          showToast('Novo bloco flutuante adicionado.');
+        }
+      }
+
+      closeModal();
+    });
+
+    // =========================================================================
+    // 14. GAVETA LATERAL: TEXTO MONTADO & EXPORTAÇÃO MARKDOWN
+    // =========================================================================
+    function buildAssembledMarkdown() {
+      let md = '';
+
+      pages.forEach((page, pIdx) => {
+        md += `# ${page.title}\n\n`;
+        const pageBlocks = blocks.filter((b) => b.pageId === page.id);
+        pageBlocks.sort((a, b) => {
+          if (Math.abs(a.mesh.position.y - b.mesh.position.y) > 0.45) {
+            return b.mesh.position.y - a.mesh.position.y;
+          }
+          return a.mesh.position.x - b.mesh.position.x;
+        });
+
+        pageBlocks.forEach((b) => {
+          md += `${b.text}\n\n`;
+        });
+        if (pIdx < pages.length - 1) md += `---\n\n`;
+      });
+
+      const loose = blocks.filter((b) => !b.pageId);
+      if (loose.length > 0) {
+        md += `# Blocos Flutuantes Livres\n\n`;
+        loose.sort((a, b) => b.mesh.position.y - a.mesh.position.y);
+        loose.forEach((b) => { md += `${b.text}\n\n`; });
+      }
+
+      return md.trim();
+    }
+
+    function openDrawer() {
+      const containerEl = document.getElementById('assembled-text-container');
+      containerEl.innerHTML = '';
+
+      pages.forEach((page) => {
+        const section = document.createElement('div');
+        section.className = 'space-y-2 pb-3 border-b border-slate-400/20';
+
+        const h = document.createElement('h3');
+        h.className = 'text-xs font-bold uppercase tracking-wider text-sky-400';
+        h.textContent = page.title;
+        section.appendChild(h);
+
+        const pageBlocks = blocks.filter((b) => b.pageId === page.id);
+        pageBlocks.sort((a, b) => {
+          if (Math.abs(a.mesh.position.y - b.mesh.position.y) > 0.45) {
+            return b.mesh.position.y - a.mesh.position.y;
+          }
+          return a.mesh.position.x - b.mesh.position.x;
+        });
+
+        if (pageBlocks.length === 0) {
+          const empty = document.createElement('p');
+          empty.className = 'text-xs opacity-50 italic';
+          empty.textContent = '(Sem blocos nesta página)';
+          section.appendChild(empty);
+        } else {
+          pageBlocks.forEach((b) => {
+            const p = document.createElement('p');
+            p.className = 'text-xs leading-relaxed opacity-90';
+            p.textContent = b.text;
+            section.appendChild(p);
+          });
+        }
+        containerEl.appendChild(section);
+      });
+
+      document.getElementById('drawer-overlay').classList.remove('hidden');
+      document.getElementById('text-drawer').classList.remove('translate-x-full');
+    }
+
+    function closeDrawer() {
+      document.getElementById('drawer-overlay').classList.add('hidden');
+      document.getElementById('text-drawer').classList.add('translate-x-full');
+    }
+
+    document.getElementById('btn-open-drawer').addEventListener('click', openDrawer);
+    document.getElementById('btn-close-drawer').addEventListener('click', closeDrawer);
+    document.getElementById('drawer-overlay').addEventListener('click', closeDrawer);
+
+    document.getElementById('btn-copy-md').addEventListener('click', () => {
+      const md = buildAssembledMarkdown();
+      const ta = document.createElement('textarea');
+      ta.value = md;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showToast('Texto copiado para a área de transferência!');
+    });
+
+    document.getElementById('btn-download-md').addEventListener('click', () => {
+      const md = buildAssembledMarkdown();
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'texto-espacial-ar.md';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('Download do arquivo .md iniciado.');
+    });
+
+    // =========================================================================
+    // 15. TOAST E CARGA INICIAL
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.style.opacity = '1';
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.style.opacity = '0'; }, 2400);
+    }
+
+    function initDocument() {
+      INITIAL_PAGES.forEach((pData, pIdx) => {
+        const page = createPage(pData.title, pIdx);
+        pData.paragraphs.forEach((paraText, idx) => {
+          createTextBlock({
+            text: paraText,
+            level: 'paragraph',
+            pageId: page.id,
+            position: new THREE.Vector3(0, 1.4 - idx * 2.5, -pIdx * 3.4 + 0.15),
+            localOffset: new THREE.Vector3(0, 1.4 - idx * 2.5, 0.15)
+          });
+        });
+      });
+
+      updatePageLayoutTargets();
+    }
+
+    // =========================================================================
+    // 16. LOOP DE ANIMAÇÃO (INTERPOLAÇÃO, FIOS E FOCO Z)
+    // =========================================================================
+    function animate() {
+      requestAnimationFrame(animate);
+
+      // Interpola páginas
+      pages.forEach((p) => {
+        p.mesh.position.lerp(p.targetPos, 0.09);
+        p.mesh.rotation.x = THREE.MathUtils.lerp(p.mesh.rotation.x, p.targetRot.x, 0.09);
+        p.mesh.rotation.y = THREE.MathUtils.lerp(p.mesh.rotation.y, p.targetRot.y, 0.09);
+        p.mesh.rotation.z = THREE.MathUtils.lerp(p.mesh.rotation.z, p.targetRot.z, 0.09);
+      });
+
+      // Plano focal para Foco Z
+      const focalZ = selectedBlocks.length > 0
+        ? selectedBlocks[0].mesh.position.z
+        : (pages[activeStackPage]?.mesh.position.z ?? 0);
+
+      // Atualiza blocos, linhas de referência e Foco Z
+      blocks.forEach((b) => {
+        if (b.isAnimating && b !== dragBlock) {
+          b.mesh.position.lerp(b.targetPos, 0.11);
+          if (b.mesh.position.distanceTo(b.targetPos) < 0.01) {
+            b.mesh.position.copy(b.targetPos);
+            b.isAnimating = false;
+          }
+        }
+
+        // Rotação acompanha a página quando ancorado
+        if (b.anchored && b.pageId) {
+          const page = pages.find((p) => p.id === b.pageId);
+          if (page) {
+            b.mesh.rotation.copy(page.mesh.rotation);
+          }
+        } else {
+          // Blocos flutuantes voltam suavemente a ficar paralelos ao eixo frontal
+          b.mesh.rotation.y = THREE.MathUtils.lerp(b.mesh.rotation.y, 0, 0.08);
+        }
+
+        // Atualiza fio de referência para blocos soltos
+        const originPage = pages.find((p) => p.id === b.pageId);
+        if (!b.anchored && originPage) {
+          b.tetherLine.visible = true;
+          const posArr = b.tetherLine.geometry.attributes.position.array;
+          posArr[0] = b.mesh.position.x;
+          posArr[1] = b.mesh.position.y;
+          posArr[2] = b.mesh.position.z - 0.02;
+          posArr[3] = originPage.mesh.position.x;
+          posArr[4] = originPage.mesh.position.y;
+          posArr[5] = originPage.mesh.position.z;
+          b.tetherLine.geometry.attributes.position.needsUpdate = true;
+        } else {
+          b.tetherLine.visible = false;
+        }
+
+        // Foco em Profundidade (Z)
+        const targetOpacity = depthFocusEnabled
+          ? THREE.MathUtils.clamp(1 - Math.abs(b.mesh.position.z - focalZ) * 0.22, 0.14, 1)
+          : 1;
+        b.mesh.material.opacity = THREE.MathUtils.lerp(b.mesh.material.opacity, targetOpacity, 0.12);
+      });
+
+      // Animação suave de câmera quando solicitada
+      if (cameraTargetPos && controlsTargetPos) {
+        camera.position.lerp(cameraTargetPos, 0.08);
+        controls.target.lerp(controlsTargetPos, 0.08);
+        if (camera.position.distanceTo(cameraTargetPos) < 0.05) {
+          cameraTargetPos = null;
+          controlsTargetPos = null;
+        }
+      }
+
+      controls.update();
+      renderer.render(scene, camera);
+    }
+
+    // Responsividade da janela
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    window.onload = () => {
+      initDocument();
+      animate();
+    };
+  </script>
+</body>
+</html>
