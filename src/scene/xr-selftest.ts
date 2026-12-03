@@ -1,10 +1,13 @@
 // Autoteste de AR com o Quest 3 emulado (IWER): ?xr-emulador&xr-autoteste.
-// Entra em AR, aponta o controle para um bloco e "toca", aponta para o vazio e "toca", sai do AR.
+// Entra em AR, aponta o controle para um bloco e "toca", aponta para o vazio e "toca", arrasta,
+// usa o painel A (Quebrar, Desfazer) e sai do AR.
 // Resultado no console, num aviso e em window.xrTestReport.
 // ponytail: roda dentro da própria página; para CI, levar a mesma sequência para Playwright.
 import { content, renderer } from './setup';
 import { blocks } from './view';
 import { actions, posOf, store, toast } from '../app';
+import { visibleIds } from '../model/doc';
+import { panelButtonPos, panelVisible } from './xr-panel';
 
 type Remote = { dispatch(method: string, params?: Record<string, unknown>): Promise<unknown> };
 
@@ -50,9 +53,26 @@ export async function runXRSelfTest(remote: Remote) {
     check('arrastar com o controle move o bloco', dx > 2, `Δx local ${dx.toFixed(2)}`);
     actions.undo();
 
+    // Painel A: aponta para "Quebrar" com um parágrafo selecionado, depois "Desfazer".
+    check('painel visível em AR', panelVisible());
+    const para = [...blocks.keys()].find((k) => store.doc.nodes[k].level === 'paragraph');
+    if (!para) throw new Error('nenhum parágrafo');
+    actions.select([para]);
+    const press = async (name: string) => {
+      const q = panelButtonPos(name);
+      await step(remote.dispatch('look_at', { device: 'controller-right', target: { x: q.x, y: q.y, z: q.z } }));
+      await step(remote.dispatch('select', { device: 'controller-right' }));
+      await wait(300);
+    };
+    await press('Quebrar');
+    check('painel: Quebrar divide o parágrafo', !visibleIds(store.doc).includes(para) && store.view.selection[0] !== para, store.view.selection.join());
+    await press('Desfazer');
+    check('painel: Desfazer restaura', visibleIds(store.doc).includes(para));
+
     await renderer.xr.getSession()!.end();
     await wait(300);
     check('sair do AR restaura a cena', !renderer.xr.isPresenting && content.scale.x === 1 && btn.textContent === 'Entrar em AR');
+    check('painel some fora do AR', !panelVisible());
   } catch (e) {
     check('execução', false, (e as Error).message);
   }
