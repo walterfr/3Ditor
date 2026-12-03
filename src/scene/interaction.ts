@@ -12,6 +12,8 @@ const grabOffset = new THREE.Vector3();
 let startY = 0;
 let startZ = 0;
 let moved = false;
+/** Posição inicial de cada bloco arrastado; os outros seguem o deslocamento do agarrado. */
+const starts = new Map<string, THREE.Vector3>();
 let last = { id: '', t: 0 };
 
 function aim(e: { clientX: number; clientY: number }) {
@@ -44,6 +46,13 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 
   const mesh = blocks.get(id)!.obj;
   drag.id = id;
+  // Bloco agarrado faz parte da seleção → arrasta a seleção inteira; senão, só ele.
+  drag.ids = new Set(store.view.selection.includes(id) ? store.view.selection : [id]);
+  starts.clear();
+  for (const s of drag.ids) {
+    const b = blocks.get(s);
+    if (b) { b.animating = false; starts.set(s, b.obj.position.clone()); }
+  }
   moved = false;
   controls.enabled = false;
   plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), mesh.position);
@@ -70,17 +79,25 @@ addEventListener('pointermove', (e) => {
       startZ = b.obj.position.z;
     }
   }
+  follow(b.obj.position);
   moved = true;
   syncSliders();
 });
 
+/** Aplica aos demais blocos arrastados o mesmo deslocamento do bloco agarrado. */
+function follow(lead: THREE.Vector3) {
+  const delta = lead.clone().sub(starts.get(drag.id!)!);
+  for (const [s, start] of starts) if (s !== drag.id) blocks.get(s)?.obj.position.copy(start).add(delta);
+}
+
 addEventListener('pointerup', () => {
-  const id = drag.id;
-  if (!id) return;
+  if (!drag.id) return;
+  const ids = [...drag.ids].filter((s) => blocks.has(s));
   drag.id = null;
+  drag.ids = new Set();
   controls.enabled = true;
-  const b = blocks.get(id);
-  if (moved && b) actions.moveTo([id], () => ({ ...b.obj.position })); // só um clique não desancora
+  // Um commit para todos (uma entrada de Undo). Só um clique não desancora.
+  if (moved) actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
 });
 
 addEventListener('wheel', (e) => {
@@ -89,6 +106,7 @@ addEventListener('wheel', (e) => {
   e.preventDefault();
   b.obj.position.z = THREE.MathUtils.clamp(b.obj.position.z - e.deltaY * 0.004, -14, 10);
   startZ = b.obj.position.z;
+  follow(b.obj.position);
   moved = true;
   syncSliders();
 }, { passive: false });

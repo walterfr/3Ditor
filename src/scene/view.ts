@@ -16,7 +16,8 @@ interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; target
 
 export const blocks = new Map<string, BlockView>();
 const pages = new Map<string, PageView>();
-export const drag = { id: null as string | null };
+/** Arraste em curso: `id` = bloco agarrado; `ids` = todos que se movem junto (seleção). */
+export const drag = { id: null as string | null, ids: new Set<string>() };
 
 let doc: Doc;
 let view: View;
@@ -65,7 +66,7 @@ export function sync(d: Doc, v: View) {
     if (bv.key !== key) restyle(bv, key, sel.has(id));
     bv.obj.scale.setScalar(node.scale);
     targetOf(node, bv.target);
-    if (id !== drag.id) bv.animating = true;
+    if (!drag.ids.has(id)) bv.animating = true;
   }
   const liveBlocks = new Set(visible);
   for (const [id, bv] of blocks) {
@@ -195,7 +196,7 @@ export function tick() {
 
   const tetherPos = tethers.geometry.attributes.position as THREE.BufferAttribute | undefined;
   for (const [id, b] of blocks) {
-    if (b.animating && id !== drag.id) {
+    if (b.animating && !drag.ids.has(id)) {
       b.obj.position.lerp(b.target, 0.11);
       if (b.obj.position.distanceTo(b.target) < 0.01) {
         b.obj.position.copy(b.target);
@@ -204,7 +205,7 @@ export function tick() {
     }
 
     const page = pages.get(b.node.pageId);
-    if (b.node.anchored && page && id !== drag.id) b.obj.rotation.copy(page.mesh.rotation);
+    if (b.node.anchored && page && !drag.ids.has(id)) b.obj.rotation.copy(page.mesh.rotation);
     else b.obj.rotation.y = THREE.MathUtils.lerp(b.obj.rotation.y, 0, 0.08);
 
     if (tetherPos) {

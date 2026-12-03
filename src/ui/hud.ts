@@ -141,7 +141,7 @@ export function syncSliders() {
   const [id] = store.view.selection;
   const b = blocks.get(id);
   if (!b) return;
-  const p = drag.id === id ? b.obj.position : b.target;
+  const p = drag.ids.has(id) ? b.obj.position : b.target;
   for (const axis of ['x', 'y', 'z'] as const) {
     $<HTMLInputElement>(`slider-${axis}`).value = p[axis].toFixed(2);
     $(`val-${axis}`).textContent = p[axis].toFixed(2);
