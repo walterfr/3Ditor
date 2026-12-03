@@ -8,6 +8,7 @@ import './scene/interaction';
 import { initHud, renderHud } from './ui/hud';
 import { initModal } from './ui/modal';
 import { initDrawer } from './ui/drawer';
+import { initDictation } from './ui/dictation';
 import { initXR, xrFrame } from './scene/xr';
 
 // Títulos das páginas são desenhados em Canvas: espera a fonte Inter (no máx. 1,5 s) para não medir com fallback.
@@ -16,6 +17,7 @@ await Promise.race([document.fonts.load('500 26px Inter'), new Promise((r) => se
 initHud();
 initModal();
 initDrawer();
+initDictation();
 void initXR();
 
 const render = () => {

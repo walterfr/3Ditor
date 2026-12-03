@@ -25,6 +25,7 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean }[] = [
   { label: 'Excluir', run: actions.remove, enabled: () => sel().length > 0 },
   { label: 'Desfazer', run: actions.undo, enabled: () => store.canUndo },
   { label: 'Refazer', run: actions.redo, enabled: () => store.canRedo },
+  { label: 'Novo', run: () => startEdit(true), enabled: () => true },
 ];
 const sel = () => store.view.selection;
 const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
@@ -143,13 +144,18 @@ input.setAttribute('aria-label', 'Editar bloco');
 Object.assign(input.style, { position: 'fixed', left: '-9999px', top: '0', width: '1px', height: '1px', opacity: '0' });
 document.body.appendChild(input);
 let editing = false;
+let creating = false; // true: o texto vira um bloco novo (botão Novo)
 let original = '';
 
-/** Edita o bloco selecionado com o teclado do sistema (botão Editar ou gesto de segurar parado). */
-export function startEdit() {
+/**
+ * Edita o bloco selecionado com o teclado do sistema (botão Editar ou gesto de segurar parado), ou
+ * escreve um bloco novo (botão Novo). Teclado físico e o microfone do teclado do Quest caem no mesmo campo.
+ */
+export function startEdit(fresh = false) {
   const f = first();
-  if (!f) return;
-  original = input.value = f.text;
+  if (!f && !fresh) return;
+  creating = fresh;
+  original = input.value = fresh ? '' : f!.text;
   editing = true;
   input.focus();
   show();
@@ -160,7 +166,7 @@ function commitEdit() {
   if (!editing) return;
   editing = false;
   input.blur();
-  if (input.value !== original) actions.edit(input.value);
+  if (input.value.trim() && input.value !== original) (creating ? actions.addBlock : actions.edit)(input.value);
   show();
 }
 function cancelEdit() {
