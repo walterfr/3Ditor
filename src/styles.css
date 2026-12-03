@@ -22,6 +22,9 @@
     color: #f1f5f9;
   }
 
+  /* Em AR a câmera do aparelho é o fundo: só a interface fica por cima (dom-overlay). */
+  body.xr.theme-dark, body.xr.theme-ar { background: transparent; }
+
   body.theme-ar {
     background:
       radial-gradient(circle at 20% 25%, rgba(255, 247, 237, 0.92) 0%, transparent 50%),

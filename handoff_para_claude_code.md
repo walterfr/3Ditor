@@ -88,7 +88,7 @@ Ao migrar do protótipo para um projeto estruturado:
 - [x] Adicionar edição inline rápida sem depender apenas de modal.
 
 ### Fase 3 — Realidade Aumentada (WebXR)
-- [ ] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
+- [x] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
 - [ ] Mapear gestos de pinça (*hand tracking*) ou controles VR para arrastar em X/Y/Z e quebrar/reagrupar blocos.
 - [ ] Implementar entrada híbrida (teclado físico + ditado por voz via Web Speech API).
 
@@ -158,3 +158,12 @@ O tempo de quadro varia ±10 ms entre execuções nesta máquina; o ganho seguro
 - "Aplicar Ordem Espacial" continua útil para blocos flutuantes; dentro de páginas o fluxo já é a ordem.
 
 - **Edição inline:** Enter/F2 abre um campo HTML sobre o bloco selecionado (tamanho projetado na tela); Enter/clicar fora confirma (um Undo), Esc cancela, Shift+Enter quebra linha. Só na tela 2D — em WebXR imersivo vai precisar de teclado/ditado na cena.
+
+## 10. Fase 3 — Entrar em AR (decisões)
+
+- `src/scene/xr.ts`: sessão `immersive-ar` com `dom-overlay` (a interface HTML fica por cima da câmera; Chrome/Android). Botão desativado, com explicação, onde não há suporte.
+- Escala: a cena desktop usa "unidades de página" (página 6,4 × 8). Em AR 1 unidade = 1 m, então a cena inteira é reduzida (`scene.scale = 0.08`, página ≈ 51 × 64 cm) e posta ~1,3 m à frente (espaço de referência `local`). Chão e eixos somem em AR.
+- Toque na cena (fora da interface) seleciona o bloco atingido; toques no overlay não viram `select` (`beforexrselect`). Quebrar/reagrupar/editar seguem pelos botões do HUD.
+- Ordenação de transparentes usa a câmera do XR quando em sessão.
+- Testar no celular sem certificado: `adb reverse tcp:5173 tcp:5173` e abrir `http://localhost:5173` no Chrome do aparelho (localhost conta como contexto seguro).
+- Ainda não: arrastar em AR (gestos/pinça), ancorar a cena numa superfície real (hit-test), teclado/ditado.

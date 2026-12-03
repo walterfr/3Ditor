@@ -128,8 +128,10 @@ renderer.setTransparentSort((a, b) => {
 });
 
 function updateCardDepths() {
-  camera.updateMatrixWorld();
-  projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  // Em AR quem desenha é a câmera do XR (atualizada pelo renderer; aqui com 1 quadro de atraso, ok).
+  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  if (cam === camera) camera.updateMatrixWorld();
+  projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
   for (const b of blocks.values()) {
     b.obj.updateMatrixWorld();
     b.obj.userData.depth = tmpV.setFromMatrixPosition(b.obj.matrixWorld).applyMatrix4(projScreen).z;

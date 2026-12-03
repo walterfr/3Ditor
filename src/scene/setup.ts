@@ -31,6 +31,12 @@ axes.position.set(-10, FLOOR_Y + 0.02, -8);
 scene.add(axes);
 
 let grid: THREE.GridHelper | null = null;
+let helpersVisible = true;
+/** Chão e eixos são referência no desktop; em AR o chão é o real. */
+export function setHelpersVisible(v: boolean) {
+  helpersVisible = axes.visible = v;
+  if (grid) grid.visible = v;
+}
 export function setGridTheme(dark: boolean) {
   if (grid) {
     scene.remove(grid);
@@ -38,6 +44,7 @@ export function setGridTheme(dark: boolean) {
   }
   grid = new THREE.GridHelper(36, 36, dark ? 0x38bdf8 : 0x0284c7, dark ? 0x1e293b : 0x94a3b8);
   grid.position.y = FLOOR_Y;
+  grid.visible = helpersVisible;
   (grid.material as THREE.Material).transparent = true;
   (grid.material as THREE.Material).opacity = dark ? 0.25 : 0.32;
   scene.add(grid);
