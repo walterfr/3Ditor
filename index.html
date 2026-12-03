@@ -65,6 +65,8 @@
         AR Claro
       </button>
 
+      <button id="btn-enter-ar" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-semibold" title="Ver o texto no ambiente real (WebXR)" disabled>Entrar em AR</button>
+
       <div class="w-px h-5 bg-slate-400/20 mx-0.5"></div>
 
       <button id="btn-undo" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Desfazer (Ctrl+Z)" disabled>↶</button>
@@ -162,7 +164,7 @@
   </aside>
 
   <!-- Barra de Ações Contextuais (Inferior Central) -->
-  <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[95vw]">
+  <div id="action-bar" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center justify-center gap-1.5 max-w-[95vw]">
     <button id="btn-split" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5" disabled title="Quebrar bloco no próximo nível (Espaço ou Clique Duplo)">
       <span>✦ Quebrar</span>
     </button>

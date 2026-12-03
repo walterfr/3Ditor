@@ -98,6 +98,8 @@ export function initHud() {
   });
   collapsible('btn-toggle-inspector', 'inspector-body');
   collapsible('btn-toggle-shortcuts', 'shortcuts-body');
+  // Celular: Inspetor começa recolhido para não cobrir os blocos.
+  if (matchMedia('(max-width: 640px)').matches) $('btn-toggle-inspector').click();
 }
 
 export function renderHud(doc: Doc, view: View) {
