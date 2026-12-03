@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, controls, renderer } from './setup';
-import { blocks, drag, hitTargets } from './view';
+import { blocks, drag, hitTargets, updateDrop } from './view';
 import { actions, store } from '../app';
 import { syncSliders } from '../ui/hud';
 
@@ -11,7 +11,6 @@ const plane = new THREE.Plane();
 const grabOffset = new THREE.Vector3();
 let startY = 0;
 let startZ = 0;
-let moved = false;
 /** Posição inicial de cada bloco arrastado; os outros seguem o deslocamento do agarrado. */
 const starts = new Map<string, THREE.Vector3>();
 let last = { id: '', t: 0 };
@@ -53,7 +52,8 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
     const b = blocks.get(s);
     if (b) { b.animating = false; starts.set(s, b.obj.position.clone()); }
   }
-  moved = false;
+  drag.moved = false;
+  drag.drop = null;
   controls.enabled = false;
   plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), mesh.position);
   const p = new THREE.Vector3();
@@ -79,8 +79,8 @@ addEventListener('pointermove', (e) => {
       startZ = b.obj.position.z;
     }
   }
+  drag.moved = true;
   follow(b.obj.position);
-  moved = true;
   syncSliders();
 });
 
@@ -88,16 +88,19 @@ addEventListener('pointermove', (e) => {
 function follow(lead: THREE.Vector3) {
   const delta = lead.clone().sub(starts.get(drag.id!)!);
   for (const [s, start] of starts) if (s !== drag.id) blocks.get(s)?.obj.position.copy(start).add(delta);
+  updateDrop();
 }
 
 addEventListener('pointerup', () => {
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
-  drag.id = null;
-  drag.ids = new Set();
+  const { moved, drop } = drag;
+  Object.assign(drag, { id: null, ids: new Set(), moved: false, drop: null });
   controls.enabled = true;
   // Um commit para todos (uma entrada de Undo). Só um clique não desancora.
-  if (moved) actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
+  if (!moved) return;
+  if (drop) actions.place(ids, drop);
+  else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
 });
 
 addEventListener('wheel', (e) => {
@@ -106,8 +109,8 @@ addEventListener('wheel', (e) => {
   e.preventDefault();
   b.obj.position.z = THREE.MathUtils.clamp(b.obj.position.z - e.deltaY * 0.004, -14, 10);
   startZ = b.obj.position.z;
+  drag.moved = true;
   follow(b.obj.position);
-  moved = true;
   syncSliders();
 }, { passive: false });
 

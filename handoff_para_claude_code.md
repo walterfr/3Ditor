@@ -83,8 +83,8 @@ Ao migrar do protótipo para um projeto estruturado:
 
 ### Fase 2 — Experiência Espacial Avançada
 - [x] Substituir texturas Canvas 2D por `troika-three-text` (MSDF) — ver seção 8.
-- [ ] Implementar **encaixe magnético** com pré-visualização de slot ao arrastar blocos sobre uma página.
-- [ ] Permitir arrastar múltiplos blocos simultaneamente quando selecionados com `Shift + Clique`.
+- [x] Implementar **encaixe magnético** com pré-visualização de slot ao arrastar blocos sobre uma página.
+- [x] Permitir arrastar múltiplos blocos simultaneamente quando selecionados com `Shift + Clique`.
 - [ ] Adicionar edição inline rápida sem depender apenas de modal.
 
 ### Fase 3 — Realidade Aumentada (WebXR)
@@ -148,3 +148,12 @@ Documento inicial explodido até letras: **798 blocos ≈ 220 MB de texturas Can
 | ms/quadro (quadro forçado + `readPixels`) | 38 (1 execução) | ~32 (2 execuções) |
 
 O tempo de quadro varia ±10 ms entre execuções nesta máquina; o ganho seguro é a memória. Medido em desktop, não em headset.
+
+## 9. Fase 2 — páginas em fluxo (decisões)
+
+- **Ancorado = no fluxo da página.** A posição de um bloco ancorado não é mais um offset livre: vem da ordem do texto (folhas visíveis ancoradas da página, em ordem de leitura), em linhas centralizadas que quebram pela largura da página (`layoutFlow` em `src/scene/view.ts`). `offset` ficou só como reserva antes do primeiro layout.
+- **Encaixe:** arrastar sobre uma página calcula o ponto de inserção (`spatialCompare` contra as posições do fluxo) e abre o espaço ao vivo; soltar chama `place()` (`src/model/doc.ts`): o bloco entra na árvore antes/depois do vizinho (na família dele) e fica ancorado. Soltar fora de página = flutuante, e a página fecha o buraco. Um commit, um Undo.
+- **Espaços:** peça encaixada no meio de outras ganha espaço final se não tinha (exceto sílaba/letra).
+- **Paginação ao colar texto:** "Criar nova página" distribui parágrafos em várias páginas por altura estimada (contagem de caracteres). Limite conhecido: encaixes posteriores não repaginam; página cheia demais transborda para baixo.
+- "Aplicar Ordem Espacial" continua útil para blocos flutuantes; dentro de páginas o fluxo já é a ordem.
+

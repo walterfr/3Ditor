@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, regroup, remove, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -68,5 +68,28 @@ describe('árvore sem perdas', () => {
     ok(remove(doc, [...doc.nodes[p].children!]));
     expect(doc.pages[0].children).toEqual([]);
     expect(Object.keys(doc.nodes)).toHaveLength(0);
+  });
+
+  it('encaixar no meio de outra família mantém texto e espaços', () => {
+    const doc = createDoc([{ title: 'T', paragraphs: ['Um dois.', 'Três quatro.'] }]);
+    const [p1, p2] = doc.pages[0].children;
+    split(doc, p1, origin);
+    split(doc, p2, origin);
+    const [um, dois] = doc.nodes[p1].children!;
+    const [tres] = doc.nodes[p2].children!;
+    ok(place(doc, [dois], doc.pages[0].id, tres, 'before')); // "dois." (sem espaço final) vai antes de "Três"
+    expect(fullText(doc, p1)).toBe('Um ');
+    expect(fullText(doc, p2)).toBe('dois. Três quatro.');
+    expect(doc.nodes[dois]).toMatchObject({ parent: p2, anchored: true });
+    ok(place(doc, [um], doc.pages[0].id, null, 'after')); // família de p1 esvazia → some
+    expect(doc.nodes[p1]).toBeUndefined();
+    expect(doc.pages[0].children).toEqual([p2, um]);
+    expect(() => ok(place(doc, [um], doc.pages[0].id, um, 'after'))).toThrow();
+  });
+
+  it('paginar distribui parágrafos sem estourar a página', () => {
+    const long = 'x'.repeat(300); // ~9 linhas estimadas
+    expect(paginate([long, long, long, 'curto']).map((p) => p.length)).toEqual([2, 2]);
+    expect(paginate(['a'])).toEqual([['a']]);
   });
 });

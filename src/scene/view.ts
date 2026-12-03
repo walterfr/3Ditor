@@ -2,11 +2,11 @@
 // Posições "ao vivo" (arraste, sliders) mexem só no mesh e viram commit ao soltar.
 import * as THREE from 'three';
 import { LEVELS } from '../model/levels';
-import { vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
+import { spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
 import { camera, controls, renderer, scene, setGridTheme } from './setup';
 import { createPageTexture } from './textures';
-import { createCard, disposeCard, setCardOpacity, updateCard, type Card } from './card';
+import { cardLayoutVersion, createCard, disposeCard, setCardOpacity, updateCard, type Card } from './card';
 
 type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
@@ -16,8 +16,16 @@ interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; target
 
 export const blocks = new Map<string, BlockView>();
 const pages = new Map<string, PageView>();
-/** Arraste em curso: `id` = bloco agarrado; `ids` = todos que se movem junto (seleção). */
-export const drag = { id: null as string | null, ids: new Set<string>() };
+/** Ponto de encaixe numa página: inserir antes/depois de `ref` (null = página vazia). */
+export interface Drop { pageId: string; index: number; ref: string | null; side: 'before' | 'after' }
+/**
+ * Arraste em curso: `id` = bloco agarrado; `ids` = todos que se movem junto (seleção);
+ * `moved` = já saiu do lugar (só então sai do fluxo); `drop` = encaixe sob o bloco, se houver.
+ */
+export const drag = { id: null as string | null, ids: new Set<string>(), moved: false, drop: null as Drop | null };
+/** Posição local (no plano da página) de cada bloco ancorado, calculada pelo fluxo. */
+const flowPos = new Map<string, THREE.Vector3>();
+let flowKey = '';
 
 let doc: Doc;
 let view: View;
@@ -54,6 +62,7 @@ export function sync(d: Doc, v: View) {
     }
   }
   layoutPages();
+  flowKey = ''; // doc/visão mudou → refaz o fluxo no próximo quadro
 
   // Blocos: cria antes de remover, para filhos nascerem na posição do pai
   const visible = visibleIds(d);
@@ -162,8 +171,78 @@ function disposeMesh(mesh: PlaneMesh) {
 function targetOf(node: TextNode, out: THREE.Vector3): THREE.Vector3 {
   const pv = node.anchored && pages.get(node.pageId);
   if (!pv) return out.set(node.pos.x, node.pos.y, node.pos.z);
-  return out.set(node.offset.x, node.offset.y, node.offset.z).applyEuler(pv.targetRot).add(pv.target);
+  return out.copy(flowPos.get(node.id) ?? node.offset).applyEuler(pv.targetRot).add(pv.target);
 }
+
+// ---------- fluxo: ancorados se dispõem na página pela ordem do texto ----------
+
+const FLOW = { width: 5.8, top: 3.25, gap: 0.14, z: 0.15 };
+
+/** Blocos no fluxo da página, em ordem de leitura (os que estão sendo arrastados saem). */
+function flowItems(pageId: string, order: string[]) {
+  return order.filter((id) => {
+    const n = doc.nodes[id];
+    return n.anchored && n.pageId === pageId && !(drag.moved && drag.ids.has(id));
+  });
+}
+
+function sizeOf(id: string) {
+  const b = blocks.get(id);
+  const s = b?.card.size.w ? b.card.size : { w: 2, h: 0.8 }; // antes do 1º layout do texto
+  const k = b?.node.scale ?? 1;
+  return { w: s.w * k, h: s.h * k };
+}
+
+/** Linhas centralizadas, quebrando pela largura da página. O encaixe em curso abre espaço (placeholder). */
+function layoutFlow() {
+  flowPos.clear();
+  const order = visibleIds(doc);
+  for (const page of doc.pages) {
+    const items: { id: string | null; w: number; h: number }[] = flowItems(page.id, order).map((id) => ({ id, ...sizeOf(id) }));
+    if (drag.drop?.pageId === page.id) items.splice(drag.drop.index, 0, ...[...drag.ids].map((id) => ({ id: null, ...sizeOf(id) })));
+    let y = FLOW.top;
+    let row: typeof items = [];
+    const rowW = () => row.reduce((s, it) => s + it.w, 0) + FLOW.gap * (row.length - 1);
+    const flush = () => {
+      const h = Math.max(...row.map((it) => it.h));
+      let x = -rowW() / 2;
+      for (const it of row) {
+        if (it.id) flowPos.set(it.id, new THREE.Vector3(x + it.w / 2, y - h / 2, FLOW.z));
+        x += it.w + FLOW.gap;
+      }
+      y -= h + FLOW.gap;
+      row = [];
+    };
+    for (const it of items) {
+      if (row.length && rowW() + FLOW.gap + it.w > FLOW.width) flush();
+      row.push(it);
+    }
+    if (row.length) flush();
+  }
+}
+
+/** Chamado durante o arraste: acha a página sob o bloco agarrado e onde ele entraria no texto. */
+export function updateDrop() {
+  const lead = drag.id && blocks.get(drag.id);
+  if (!lead) return;
+  drag.drop = null;
+  const order = visibleIds(doc);
+  for (const [pageId, pv] of pages) {
+    const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
+    const local = lead.obj.position.clone().sub(pv.target).applyEuler(inv);
+    if (Math.abs(local.x) > 3.6 || local.y > 4.3 || local.y < -4.6 || Math.abs(local.z) > 1.2) continue;
+    const flow = flowItems(pageId, order);
+    let index = flow.findIndex((id) => flowPos.has(id) && spatialCompare(local, flowPos.get(id)!) < 0);
+    if (index < 0) index = flow.length;
+    drag.drop = index < flow.length
+      ? { pageId, index, ref: flow[index], side: 'before' }
+      : { pageId, index, ref: flow.at(-1) ?? null, side: 'after' };
+    break;
+  }
+  const key = drag.drop ? `${drag.drop.pageId}|${drag.drop.index}` : '-';
+  if (key !== dropKey) { dropKey = key; flowKey = ''; }
+}
+let dropKey = '';
 
 function layoutPages() {
   const count = doc.pages.length;
@@ -185,6 +264,16 @@ function layoutPages() {
 }
 
 export function tick() {
+  const key = `${cardLayoutVersion}|${drag.moved}|${dropKey}`;
+  if (doc && key !== flowKey) {
+    flowKey = key;
+    layoutFlow();
+    for (const [id, b] of blocks) {
+      if (!b.node.anchored || drag.ids.has(id)) continue;
+      targetOf(b.node, b.target);
+      b.animating = true;
+    }
+  }
   for (const pv of pages.values()) {
     pv.mesh.position.lerp(pv.target, 0.09);
     const r = pv.mesh.rotation;

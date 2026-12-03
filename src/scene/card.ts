@@ -26,6 +26,8 @@ export interface Card {
   chrome: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   label: Text;
   body: Text;
+  /** Tamanho atual do cartão em unidades do mundo (0 até o primeiro layout). */
+  size: { w: number; h: number };
   /** Parâmetros atuais (o sync do texto é assíncrono e usa sempre os mais recentes). */
   state: { level: Level; selected: boolean; dark: boolean };
 }
@@ -50,7 +52,7 @@ export function createCard(id: string): Card {
   chrome.userData.layer = 0;
   label.userData.layer = body.userData.layer = 1;
   group.add(chrome, label, body);
-  return { group, chrome, label, body, state: { level: 'paragraph', selected: false, dark: true } };
+  return { group, chrome, label, body, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true } };
 }
 
 export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean) {
@@ -82,6 +84,9 @@ export function updateCard(card: Card, text: string, level: Level, selected: boo
   body.sync(() => layout(card));
 }
 
+/** Sobe a cada relayout de algum cartão (o tamanho muda de forma assíncrona): o fluxo das páginas observa. */
+export let cardLayoutVersion = 0;
+
 function layout(card: Card) {
   const info = card.body.textRenderInfo;
   if (!info) return;
@@ -93,6 +98,7 @@ function layout(card: Card) {
   const w = Math.max(sz.minW, Math.min(sz.maxW, Math.ceil((x1 - x0) / U + sz.padX * 2 + 12)));
   const h = Math.ceil(Math.max(y1 - y0, sz.line * U) / U + sz.padY * 2 + badge);
 
+  if (card.size.w !== w * U || card.size.h !== h * U) { card.size = { w: w * U, h: h * U }; cardLayoutVersion++; }
   card.chrome.geometry.dispose();
   card.chrome.geometry = chromeGeometry(w, h, st.level, st.selected, st.dark);
   card.label.position.set((-w / 2 + sz.padX + 11) * U, (h / 2 - sz.padY - 2) * U, TEXT_Z);

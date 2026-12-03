@@ -222,6 +222,36 @@ export function anchor(doc: Doc, id: string, pageId: string, offset: Vec3): Resu
   return { select: [id], msg: `Ancorado na ${page.title.split('—')[0].trim()}${moved ? ' (movido para o fim do texto dela)' : ''}.` };
 }
 
+/**
+ * Encaixa blocos (em ordem de leitura) na página, logo antes/depois de `ref` na árvore; sem `ref`, no fim
+ * da página. Ficam ancorados: a posição passa a vir do fluxo da página (ordem do texto).
+ */
+export function place(doc: Doc, ids: string[], pageId: string, ref: string | null, side: 'before' | 'after'): Result {
+  const page = doc.pages.find((p) => p.id === pageId);
+  if (!page || !ids.length || (ref && (!doc.nodes[ref] || ids.includes(ref)))) return { error: 'Encaixe inválido.' };
+  for (const id of ids) {
+    detach(doc, id);
+    const n = doc.nodes[id];
+    const r = ref ? doc.nodes[ref] : null;
+    const sibs = r ? siblingsOf(doc, r.id) : page.children;
+    sibs.splice(r ? sibs.indexOf(r.id) + (side === 'after' ? 1 : 0) : sibs.length, 0, id);
+    Object.assign(n, { parent: r ? r.parent : null, pageId, anchored: true });
+    spaceOut(doc, sibs, sibs.indexOf(id));
+    [ref, side] = [id, 'after']; // os seguintes vêm logo depois deste
+  }
+  return { select: ids };
+}
+
+const SUBWORD = new Set<Level>(['syllable', 'letter']);
+/** Peça encaixada no meio de outras não pode colar nas vizinhas ("fim.Começo"). Dentro de palavra, sem espaço. */
+function spaceOut(doc: Doc, sibs: string[], i: number) {
+  for (const j of [i - 1, i]) {
+    const id = sibs[j];
+    if (j < 0 || j >= sibs.length - 1 || SUBWORD.has(doc.nodes[id].level)) continue;
+    if (!trailingWs(fullText(doc, id))) setTrailing(doc, id, ' ');
+  }
+}
+
 export function addBlock(doc: Doc, text: string, pageIndex: number, pos: Vec3): Result {
   text = text.trim();
   if (!text) return { error: 'Digite algum texto antes de confirmar.' };
@@ -235,6 +265,26 @@ export function addBlock(doc: Doc, text: string, pageIndex: number, pos: Vec3): 
 export function addPage(doc: Doc, text: string): Result {
   const paras = text.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
   if (!paras.length) return { error: 'Digite algum texto antes de confirmar.' };
-  addPageTo(doc, `Página ${doc.pages.length + 1} — Nova Seção`, paras, 1.6, 2.2);
-  return { select: [], msg: 'Nova página criada no espaço.' };
+  const chunks = paginate(paras);
+  const n0 = doc.pages.length;
+  chunks.forEach((c, i) => addPageTo(doc, `Página ${n0 + i + 1} — Nova Seção`, c, 1.6, 2.2));
+  return { select: [], msg: chunks.length > 1 ? `Texto distribuído em ${chunks.length} páginas.` : 'Nova página criada no espaço.' };
+}
+
+// ponytail: altura estimada por contagem de caracteres (~46 por linha no cartão de parágrafo), não pelo
+// texto renderizado. Encher a página depois (encaixes) não repagina; ajustar se precisar.
+const PAGE_LINES = 20;
+const paraLines = (t: string) => Math.ceil(t.length / 46) + 2; // +2 ≈ rótulo, margens e espaço entre cartões
+
+/** Distribui parágrafos em páginas sem estourar a altura; parágrafo maior que uma página fica sozinho. */
+export function paginate(paras: string[]): string[][] {
+  const pages: string[][] = [];
+  let used = Infinity;
+  for (const p of paras) {
+    const h = paraLines(p);
+    if (used + h > PAGE_LINES) { pages.push([]); used = 0; }
+    pages.at(-1)!.push(p);
+    used += h;
+  }
+  return pages;
 }
