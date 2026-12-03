@@ -85,7 +85,7 @@ Ao migrar do protótipo para um projeto estruturado:
 - [x] Substituir texturas Canvas 2D por `troika-three-text` (MSDF) — ver seção 8.
 - [x] Implementar **encaixe magnético** com pré-visualização de slot ao arrastar blocos sobre uma página.
 - [x] Permitir arrastar múltiplos blocos simultaneamente quando selecionados com `Shift + Clique`.
-- [ ] Adicionar edição inline rápida sem depender apenas de modal.
+- [x] Adicionar edição inline rápida sem depender apenas de modal.
 
 ### Fase 3 — Realidade Aumentada (WebXR)
 - [ ] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
@@ -157,3 +157,4 @@ O tempo de quadro varia ±10 ms entre execuções nesta máquina; o ganho seguro
 - **Paginação ao colar texto:** "Criar nova página" distribui parágrafos em várias páginas por altura estimada (contagem de caracteres). Limite conhecido: encaixes posteriores não repaginam; página cheia demais transborda para baixo.
 - "Aplicar Ordem Espacial" continua útil para blocos flutuantes; dentro de páginas o fluxo já é a ordem.
 
+- **Edição inline:** Enter/F2 abre um campo HTML sobre o bloco selecionado (tamanho projetado na tela); Enter/clicar fora confirma (um Undo), Esc cancela, Shift+Enter quebra linha. Só na tela 2D — em WebXR imersivo vai precisar de teclado/ditado na cena.
