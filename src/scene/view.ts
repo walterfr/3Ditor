@@ -23,8 +23,11 @@ export interface Drop { pageId: string; index: number; ref: string | null; side:
  * `moved` = já saiu do lugar (só então sai do fluxo); `drop` = encaixe sob o bloco, se houver.
  */
 export const drag = { id: null as string | null, ids: new Set<string>(), moved: false, drop: null as Drop | null, snap: null as Snap | null };
-/** Peça irmã sob o bloco arrastado. `hit` = colisão (soltar reagrupa); false = só encostou (só dica). */
-export interface Snap { id: string; side: 'before' | 'after'; hit: boolean }
+/**
+ * Peça irmã sob o bloco arrastado. `hit` = colisão (soltar reagrupa); false = só encostou (só dica).
+ * `impact` = chegou rápido: reagrupa na hora, sem soltar.
+ */
+export interface Snap { id: string; side: 'before' | 'after'; axis: 'x' | 'y'; hit: boolean; impact: boolean }
 /** Posição local (no plano da página) de cada bloco ancorado, calculada pelo fluxo. */
 const flowPos = new Map<string, THREE.Vector3>();
 let flowKey = '';
@@ -231,16 +234,38 @@ let dropKey = '';
 const HIT_IN = 0.3; // sobreposição (fração do cartão menor) para colidir…
 const HIT_OUT = 0.15; // …e para deixar de colidir com o alvo atual (sem piscar)
 const TOUCH_GAP = 0.15; // bordas a esta distância ou menos = encostou
+// Impacto forte: velocidade de aproximação (no eixo do choque) que já reagrupa sem soltar.
+// ponytail: limiar fixo por modo; calibrar no Quest (mão treme e atrasa) e no mouse se disparar à toa.
+const IMPACT_SPEED = () => (renderer.xr.isPresenting ? 0.5 : 25); // AR: m/s; tela: unidades/s
+const SPEED_WINDOW = 80; // ms de histórico para medir a velocidade (filtra o tremor)
 
-/** Irmã mais próxima que o bloco arrastado colide ou encosta (todos os arrastados têm de ser irmãos dela). */
+/** Posições recentes do bloco agarrado (mundo), para a velocidade. */
+const trail: { p: THREE.Vector3; t: number }[] = [];
+let trailLead: string | null = null;
+function leadVelocity(lead: BlockView): THREE.Vector3 {
+  const now = performance.now();
+  if (trailLead !== drag.id) { trail.length = 0; trailLead = drag.id; }
+  trail.push({ p: lead.obj.getWorldPosition(new THREE.Vector3()), t: now });
+  while (trail.length > 2 && now - trail[1].t > SPEED_WINDOW) trail.shift();
+  const [a, b] = [trail[0], trail.at(-1)!];
+  const dt = (b.t - a.t) / 1000;
+  return dt > 0.005 ? b.p.clone().sub(a.p).divideScalar(dt) : new THREE.Vector3();
+}
+
+/**
+ * Irmã mais próxima que o bloco arrastado colide ou encosta (todos os arrastados têm de ser irmãos dela).
+ * Eixo do choque = o de menor penetração (caixas): esquerda/direita ou cima/baixo decide antes/depois.
+ */
 function findSnap(lead: BlockView): Snap | null {
   const parent = lead.node.parent;
   if (!parent || [...drag.ids].some((id) => doc.nodes[id]?.parent !== parent)) return null;
+  const v = leadVelocity(lead);
   const a = lead.obj.position;
   const sa = sizeOf(drag.id!);
-  let best: { id: string; overlap: number; dist: number } | null = null;
+  let best: { id: string; overlap: number; dist: number; axis: 'x' | 'y' } | null = null;
   for (const [id, b] of blocks) {
-    if (drag.ids.has(id) || b.node.parent !== parent) continue;
+    // Irmã ainda animando (ex.: recém-quebrada, nascendo sobreposta no lugar do pai) não é alvo.
+    if (drag.ids.has(id) || b.node.parent !== parent || b.obj.position.distanceTo(b.target) > 0.3) continue;
     const p = b.obj.position;
     if (Math.abs(p.z - a.z) > 0.8) continue;
     const sb = sizeOf(id);
@@ -249,34 +274,46 @@ function findSnap(lead: BlockView): Snap | null {
     if (gx > TOUCH_GAP || gy > TOUCH_GAP) continue;
     const overlap = (Math.max(0, -gx) * Math.max(0, -gy)) / Math.min(sa.w * sa.h, sb.w * sb.h);
     const dist = a.distanceTo(p);
-    if (!best || overlap > best.overlap || (overlap === best.overlap && dist < best.dist)) best = { id, overlap, dist };
+    if (!best || overlap > best.overlap || (overlap === best.overlap && dist < best.dist)) best = { id, overlap, dist, axis: gx >= gy ? 'x' : 'y' };
   }
   if (!best) return null;
+  const p = blocks.get(best.id)!.obj.position;
+  const ax = best.axis;
+  const side = (ax === 'x' ? a.x < p.x : a.y > p.y) ? 'before' : 'after';
+  const closing = v[ax] * Math.sign(p[ax] - a[ax]); // > 0 = indo de encontro à irmã
+  const impact = closing >= IMPACT_SPEED();
   const keep = drag.snap?.hit && drag.snap.id === best.id;
-  const hit = best.overlap >= (keep ? HIT_OUT : HIT_IN);
-  return { id: best.id, side: spatialCompare(a, blocks.get(best.id)!.obj.position) < 0 ? 'before' : 'after', hit };
+  const hit = impact || best.overlap >= (keep ? HIT_OUT : HIT_IN);
+  return { id: best.id, side, axis: ax, hit, impact };
 }
 
-// Marca do encaixe: barra na borda do alvo, do lado em que a peça entra. Fraca = encostou; forte = colidiu.
-const snapMark = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }));
+// Marca do encaixe: barra na borda do alvo, do lado do choque. Fraca = encostou; forte = colidiu; clarão = impacto.
+const snapMark = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }));
 snapMark.renderOrder = 5;
 snapMark.visible = false;
 content.add(snapMark);
+let flash = 0; // 1 → 0: "solda" depois de um impacto
 
 function placeSnapMark() {
   const t = drag.snap && blocks.get(drag.snap.id);
   snapMark.visible = !!t;
   if (!t || !drag.snap) return;
+  const { side, axis, hit, impact } = drag.snap;
   const s = sizeOf(drag.snap.id);
-  snapMark.position.copy(t.obj.position).add(new THREE.Vector3((drag.snap.side === 'before' ? -1 : 1) * (s.w / 2 + 0.07), 0, 0.03));
-  snapMark.scale.y = s.h * (drag.snap.hit ? 1.15 : 0.8);
-  snapMark.material.color.set(LEVELS[t.node.level].color);
-  snapMark.material.opacity = drag.snap.hit ? 1 : 0.35;
+  const sign = (side === 'before') === (axis === 'x') ? -1 : 1; // antes = esquerda (x) ou acima (y)
+  const k = hit ? 1.15 : 0.8;
+  snapMark.position.copy(t.obj.position).add(axis === 'x'
+    ? new THREE.Vector3(sign * (s.w / 2 + 0.07), 0, 0.03)
+    : new THREE.Vector3(0, sign * (s.h / 2 + 0.07), 0.03));
+  snapMark.scale.set(axis === 'x' ? 0.08 : s.w * k, axis === 'x' ? s.h * k : 0.08, 1);
+  snapMark.material.color.set(impact ? 0xffffff : LEVELS[t.node.level].color);
+  snapMark.material.opacity = hit ? 1 : 0.35;
+  if (impact) { flash = 1; snapMark.scale.multiplyScalar(1.6); }
 }
-/** Some com a marca (arraste acabou ou foi cancelado). */
+/** Some com a marca (arraste acabou ou foi cancelado); depois de um impacto, ela some aos poucos. */
 export function clearSnap() {
   drag.snap = null;
-  snapMark.visible = false;
+  if (!flash) snapMark.visible = false;
 }
 
 /** Bloco agarrado está abaixo de alguma página (fora dela, na largura dela)? Gesto de excluir em AR. */
@@ -357,6 +394,12 @@ export function tick() {
     placeCard(b.card);
   }
   if (tetherPos) tetherPos.needsUpdate = true;
+  if (flash > 0 && !drag.snap) {
+    flash = Math.max(0, flash - 0.06);
+    snapMark.material.opacity = flash;
+    snapMark.scale.multiplyScalar(1.02);
+    snapMark.visible = flash > 0;
+  }
 
   if (camTween) {
     camera.position.lerp(camTween.pos, 0.08);
