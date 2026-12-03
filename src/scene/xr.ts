@@ -9,7 +9,21 @@ import { actions } from '../app';
 const AR_SCALE = 0.08; // página ≈ 51 × 64 cm
 const AR_OFFSET = new THREE.Vector3(0, -0.15, -1.3); // ~1,3 m à frente, um pouco abaixo dos olhos
 
+/** ?xr-emulador: sem AR nativo, instala um Quest 3 emulado (IWER) — para testar AR sem aparelho. */
+async function installEmulator() {
+  if (await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) return;
+  const { XRDevice, metaQuest3 } = await import('iwer'); // só baixado com a flag
+  const device = new XRDevice(metaQuest3);
+  device.installRuntime({ forceInstall: true }); // o Chrome desktop já tem navigator.xr (sem AR)
+  (window as unknown as { xrDevice: typeof device }).xrDevice = device; // controle pelo console/testes
+  if (new URLSearchParams(location.search).has('xr-autoteste')) {
+    const { runXRSelfTest } = await import('./xr-selftest');
+    setTimeout(() => runXRSelfTest(device.remote), 1500); // depois do initXR e do 1º render
+  }
+}
+
 export async function initXR() {
+  if (new URLSearchParams(location.search).has('xr-emulador')) await installEmulator();
   const btn = document.getElementById('btn-enter-ar') as HTMLButtonElement;
   const ok = (await navigator.xr?.isSessionSupported('immersive-ar').catch(() => false)) ?? false;
   btn.disabled = !ok;
@@ -39,14 +53,17 @@ export async function initXR() {
   });
 
   // Toque na cena (fora da interface) = raio a partir da tela: seleciona o bloco atingido, ou limpa.
-  const controller = renderer.xr.getController(0);
+  // Qualquer uma das duas fontes de entrada (toque, controle esquerdo/direito, mão).
   const raycaster = new THREE.Raycaster();
-  controller.addEventListener('select', () => {
-    controller.updateMatrixWorld();
-    raycaster.setFromXRController(controller);
-    const hit = raycaster.intersectObjects(hitTargets(), false)[0];
-    actions.select(hit ? [hit.object.userData.id] : []);
-  });
+  for (const i of [0, 1]) {
+    const controller = renderer.xr.getController(i);
+    controller.addEventListener('select', () => {
+      controller.updateMatrixWorld();
+      raycaster.setFromXRController(controller);
+      const hit = raycaster.intersectObjects(hitTargets(), false)[0];
+      actions.select(hit ? [hit.object.userData.id] : []);
+    });
+  }
   // Toques em botões/painéis do overlay não viram "select" na cena.
   document.body.addEventListener('beforexrselect', (e) => {
     if (e.target !== document.body && (e.target as HTMLElement).id !== 'canvas-container') e.preventDefault();
