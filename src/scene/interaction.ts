@@ -1,6 +1,6 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
-import { camera, controls, renderer } from './setup';
+import { camera, content, controls, renderer } from './setup';
 import { blocks, drag, hitTargets, updateDrop } from './view';
 import { actions, store } from '../app';
 import { syncSliders } from '../ui/hud';
@@ -19,21 +19,25 @@ let last = { id: '', t: 0 };
 function aim(e: { clientX: number; clientY: number }) {
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
+  return raycaster.ray;
 }
 
-renderer.domElement.addEventListener('pointerdown', (e) => {
-  if (e.button !== 0) return;
-  aim(e);
+// Entrada única: mouse/toque e controle/mão XR viram o mesmo "agarrar → mover raio → soltar".
+// Posições do arraste são locais ao grupo `content` (que em AR tem escala/posição próprias).
+
+/** Agarra o bloco atingido pelo raio (ou limpa a seleção). Dois toques rápidos = Quebrar. */
+export function grab(ray: THREE.Ray, additive = false) {
+  raycaster.ray.copy(ray);
   const hit = raycaster.intersectObjects(hitTargets(), false)[0];
   const sel = store.view.selection;
   if (!hit) {
-    if (!e.shiftKey) actions.select([]);
+    if (!additive) actions.select([]);
     return;
   }
   const id: string = hit.object.userData.id;
 
   const now = performance.now();
-  if (last.id === id && now - last.t < 320 && !e.shiftKey) {
+  if (last.id === id && now - last.t < 320 && !additive) {
     actions.select([id]);
     actions.split();
     last = { id: '', t: 0 };
@@ -41,7 +45,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   }
   last = { id, t: now };
 
-  if (e.shiftKey) actions.select(sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]);
+  if (additive) actions.select(sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]);
   else if (!sel.includes(id)) actions.select([id]);
 
   const mesh = blocks.get(id)!.obj;
@@ -56,30 +60,45 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   drag.moved = false;
   drag.drop = null;
   controls.enabled = false;
-  plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(new THREE.Vector3()).negate(), mesh.position);
+  const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
+  plane.setFromNormalAndCoplanarPoint(eye.getWorldDirection(new THREE.Vector3()).negate(), mesh.getWorldPosition(new THREE.Vector3()));
   const p = new THREE.Vector3();
   raycaster.ray.intersectPlane(plane, p);
-  grabOffset.copy(mesh.position).sub(p);
-  startY = e.clientY;
+  grabOffset.copy(mesh.position).sub(content.worldToLocal(p));
   startZ = mesh.position.z;
+}
+
+/** Leva o bloco agarrado para onde o raio cruza o plano de arraste. */
+export function dragTo(ray: THREE.Ray) {
+  const b = drag.id && blocks.get(drag.id);
+  const p = new THREE.Vector3();
+  if (!b || !ray.intersectPlane(plane, p)) return;
+  content.worldToLocal(p).add(grabOffset);
+  // Tremor de mão/controle não conta como arraste (senão um toque desancora o bloco).
+  if (!drag.moved && Math.hypot(p.x - b.obj.position.x, p.y - b.obj.position.y) < 0.05) return;
+  b.obj.position.x = p.x;
+  b.obj.position.y = p.y;
+  startZ = b.obj.position.z;
+  drag.moved = true;
+  follow(b.obj.position);
+  syncSliders();
+}
+
+renderer.domElement.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0) return;
+  grab(aim(e), e.shiftKey);
+  startY = e.clientY;
 });
 
 addEventListener('pointermove', (e) => {
   const b = drag.id && blocks.get(drag.id);
   if (!b) return;
-  if (e.shiftKey) {
-    b.obj.position.z = THREE.MathUtils.clamp(startZ + (startY - e.clientY) * 0.025, -14, 10);
-  } else {
-    aim(e);
-    const p = new THREE.Vector3();
-    if (raycaster.ray.intersectPlane(plane, p)) {
-      p.add(grabOffset);
-      b.obj.position.x = p.x;
-      b.obj.position.y = p.y;
-      startY = e.clientY;
-      startZ = b.obj.position.z;
-    }
+  if (!e.shiftKey) {
+    dragTo(aim(e));
+    startY = e.clientY;
+    return;
   }
+  b.obj.position.z = THREE.MathUtils.clamp(startZ + (startY - e.clientY) * 0.025, -14, 10);
   drag.moved = true;
   follow(b.obj.position);
   syncSliders();
@@ -92,7 +111,10 @@ function follow(lead: THREE.Vector3) {
   updateDrop();
 }
 
-addEventListener('pointerup', () => {
+addEventListener('pointerup', () => release());
+
+/** Solta: um commit para todos os blocos arrastados. */
+export function release() {
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
   const { moved, drop } = drag;
@@ -102,7 +124,7 @@ addEventListener('pointerup', () => {
   if (!moved) return;
   if (drop) actions.place(ids, drop);
   else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
-});
+}
 
 addEventListener('wheel', (e) => {
   const b = drag.id && blocks.get(drag.id);

@@ -26,5 +26,11 @@ declare module 'troika-three-text' {
     dispose(): void;
   }
 
+  /** Desenha vários Text numa só draw call; a matriz de cada membro é relativa ao lote. */
+  export class BatchedText extends Text {
+    addText(text: Text): void;
+    removeText(text: Text): void;
+  }
+
   export function preloadFont(options: { font: string; characters?: string | string[] }, callback: () => void): void;
 }

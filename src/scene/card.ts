@@ -1,8 +1,10 @@
-// Cartão de bloco sem textura própria: moldura em geometria (cores por vértice, 1 draw call)
-// + texto vetorial MSDF (troika). Todas as fontes compartilham um único atlas de glifos.
+// Cartão de bloco sem textura própria: moldura em geometria (cores por vértice) + texto vetorial
+// MSDF (troika). Todas as fontes compartilham um único atlas de glifos.
+// Draw calls constantes: todas as molduras num BatchedMesh e todos os textos num BatchedText
+// (≈3 chamadas no total, não 3 por cartão). O grupo do cartão só guarda a posição e o alvo de clique.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { Text } from 'troika-three-text';
+import { BatchedText, Text } from 'troika-three-text';
 import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
 import interBold from '@fontsource/inter/files/inter-latin-700-normal.woff?url';
 import { LEVELS, type Level } from '../model/levels';
@@ -17,15 +19,18 @@ const SIZES: Record<Level, { maxW: number; font: number; padX: number; padY: num
 };
 const U = 1 / 125;
 const TEXT_Z = 0.002;
-// Texto não grava profundidade: a moldura de um cartão sobreposto (mesmo plano) consegue cobri-lo.
-// Um material base para todos; cor/opacidade são uniforms por instância no troika.
-const TEXT_MATERIAL = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+/** Alvo de clique: malha invisível com a geometria da moldura (não desenha, só recebe o raio). */
+const HIT_MATERIAL = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
 
 export interface Card {
   group: THREE.Group;
+  /** Alvo de clique invisível (userData.id); a moldura visível é a instância `slot` do lote. */
   chrome: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   label: Text;
   body: Text;
+  /** Instância (= geometria) no lote de molduras; -1 depois do dispose. */
+  slot: number;
+  opacity: number;
   /** Tamanho atual do cartão em unidades do mundo (0 até o primeiro layout). */
   size: { w: number; h: number };
   /** Parâmetros atuais (o sync do texto é assíncrono e usa sempre os mais recentes). */
@@ -34,10 +39,8 @@ export interface Card {
 
 export function createCard(id: string): Card {
   const group = new THREE.Group();
-  const chrome = new THREE.Mesh(
-    new THREE.BufferGeometry(),
-    new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, side: THREE.DoubleSide }),
-  );
+  const chrome = new THREE.Mesh(new THREE.BufferGeometry(), HIT_MATERIAL);
+  chrome.visible = false;
   chrome.userData.id = id;
   const label = new Text();
   label.font = interBold;
@@ -46,13 +49,16 @@ export function createCard(id: string): Card {
   const body = new Text();
   body.font = interMedium;
   body.anchorY = 'top';
-  label.material = body.material = TEXT_MATERIAL;
-  // Ordenação por cartão (ver sortTransparent em view.ts): moldura (0) antes dos textos (1).
-  chrome.userData.card = label.userData.card = body.userData.card = group;
-  chrome.userData.layer = 0;
-  label.userData.layer = body.userData.layer = 1;
-  group.add(chrome, label, body);
-  return { group, chrome, label, body, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true } };
+  // Membros do lote ficam fora da cena: a matriz (relativa ao lote) é montada à mão em placeCard.
+  label.matrixAutoUpdate = body.matrixAutoUpdate = false;
+  cardText.addText(label);
+  cardText.addText(body);
+  group.add(chrome);
+  const slot = takeSlot();
+  frames.setVisibleAt(slot, false); // até o primeiro layout
+  const card: Card = { group, chrome, label, body, slot, opacity: 1, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true } };
+  setCardOpacity(card, 1);
+  return card;
 }
 
 export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean) {
@@ -89,7 +95,7 @@ export let cardLayoutVersion = 0;
 
 function layout(card: Card) {
   const info = card.body.textRenderInfo;
-  if (!info) return;
+  if (!info || card.slot < 0) return; // o sync pode terminar depois do dispose
   const st = card.state; // sempre os parâmetros mais recentes (o sync é assíncrono)
   const sz = SIZES[st.level];
   const inline = st.level === 'word' || st.level === 'syllable' || st.level === 'letter';
@@ -101,19 +107,38 @@ function layout(card: Card) {
   if (card.size.w !== w * U || card.size.h !== h * U) { card.size = { w: w * U, h: h * U }; cardLayoutVersion++; }
   card.chrome.geometry.dispose();
   card.chrome.geometry = chromeGeometry(w, h, st.level, st.selected, st.dark);
+  frames.setGeometryAt(card.slot, card.chrome.geometry);
+  frames.setVisibleAt(card.slot, true);
   card.label.position.set((-w / 2 + sz.padX + 11) * U, (h / 2 - sz.padY - 2) * U, TEXT_Z);
   card.body.position.set(inline ? 0 : (-w / 2 + sz.padX) * U, (h / 2 - sz.padY - badge) * U, TEXT_Z);
 }
 
+const tint = new THREE.Vector4();
 export function setCardOpacity(card: Card, opacity: number) {
-  card.chrome.material.opacity = opacity;
+  card.opacity = opacity;
+  frames.setColorAt(card.slot, tint.set(1, 1, 1, opacity));
   card.label.fillOpacity = opacity;
   card.body.fillOpacity = opacity;
 }
 
+/** Copia a pose do grupo para a moldura e os textos no lote. Chamar a cada quadro, antes de desenhar. */
+export function placeCard(card: Card) {
+  const m = card.group.matrix;
+  card.group.updateMatrix();
+  frames.setMatrixAt(card.slot, m);
+  card.label.updateMatrix();
+  card.label.matrix.premultiply(m);
+  card.body.updateMatrix();
+  card.body.matrix.premultiply(m);
+}
+
 export function disposeCard(card: Card) {
+  frames.setVisibleAt(card.slot, false);
+  freeSlots.push(card.slot);
+  card.slot = -1;
   card.chrome.geometry.dispose();
-  card.chrome.material.dispose();
+  cardText.removeText(card.label);
+  cardText.removeText(card.body);
   card.label.dispose();
   card.body.dispose();
 }
@@ -177,4 +202,49 @@ function chromeGeometry(w: number, h: number, level: Level, selected: boolean, d
   const merged = mergeGeometries(parts)!;
   parts.forEach((p) => p.dispose());
   return merged.scale(U, U, 1);
+}
+
+// ---------- lotes (1 draw call para todas as molduras, 1 para todos os textos) ----------
+
+// Ordem de desenho: páginas (renderOrder 0) → molduras (1) → textos (2).
+// Molduras: o BatchedMesh ordena as instâncias de trás para frente (transparência correta entre cartões).
+// Depois da cor, um passe só de profundidade das molduras quase opacas: o texto de um cartão que está
+// atrás de outro cartão não "vaza" por cima dele. Molduras esmaecidas (foco de profundidade) não gravam
+// profundidade, então o texto atrás delas continua aparecendo.
+const FRAME_MATERIAL = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+const FRAME_DEPTH = new THREE.MeshBasicMaterial({ vertexColors: true, colorWrite: false, alphaTest: 0.5, side: THREE.DoubleSide });
+// Toda moldura tem o mesmo nº de vértices/índices (só muda o tamanho): uma reserva fixa por cartão.
+const SAMPLE = chromeGeometry(300, 120, 'paragraph', true, true);
+const VERTS = SAMPLE.attributes.position.count;
+const INDICES = SAMPLE.index!.count;
+let capacity = 64;
+let used = 0;
+const freeSlots: number[] = [];
+const frames = new THREE.BatchedMesh(capacity, capacity * VERTS, capacity * INDICES, FRAME_MATERIAL);
+frames.frustumCulled = false; // os limites do lote não acompanham setMatrixAt; o recorte por cartão continua
+frames.renderOrder = 1;
+frames.onAfterRender = (renderer, scene, camera, geometry) =>
+  renderer.renderBufferDirect(camera, scene, geometry, FRAME_DEPTH, frames, null as unknown as THREE.GeometryGroup);
+
+// Texto não grava profundidade (a moldura de um cartão por cima o cobre pelo passe acima).
+// Cor/opacidade/visibilidade são por membro; o material do lote vale para todos.
+export const cardText = new BatchedText();
+cardText.material = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false });
+cardText.renderOrder = 2;
+cardText.frustumCulled = false;
+
+/** Raiz dos lotes; fica no grupo `content`, ao lado dos grupos dos cartões (mesmo referencial). */
+export const cardLayer = new THREE.Group().add(frames, cardText);
+
+/** Slot livre (reaproveita os de cartões descartados; sem deleções, id da geometria = id da instância). */
+function takeSlot(): number {
+  const free = freeSlots.pop();
+  if (free !== undefined) return free;
+  if (used === capacity) {
+    capacity *= 2;
+    frames.setInstanceCount(capacity);
+    frames.setGeometrySize(capacity * VERTS, capacity * INDICES);
+  }
+  used++;
+  return frames.addInstance(frames.addGeometry(SAMPLE));
 }

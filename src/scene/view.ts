@@ -4,13 +4,13 @@ import * as THREE from 'three';
 import { LEVELS } from '../model/levels';
 import { spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
-import { camera, controls, renderer, scene, setGridTheme } from './setup';
+import { camera, content, controls, renderer, scene, setGridTheme } from './setup';
 import { createPageTexture } from './textures';
-import { cardLayoutVersion, createCard, disposeCard, setCardOpacity, updateCard, type Card } from './card';
+import { cardLayer, cardLayoutVersion, cardText, createCard, disposeCard, placeCard, setCardOpacity, updateCard, type Card } from './card';
 
 type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
-/** obj = grupo do cartão (moldura + textos); é ele que se move. */
+/** obj = grupo do cartão (pose + alvo de clique; moldura e textos são desenhados em lote); é ele que se move. */
 interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode }
 interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler }
 
@@ -49,7 +49,7 @@ export function sync(d: Doc, v: View) {
         new THREE.PlaneGeometry(6.4, 8),
         new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }),
       );
-      scene.add(mesh);
+      content.add(mesh);
       pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler() };
       pages.set(p.id, pv);
     }
@@ -80,7 +80,7 @@ export function sync(d: Doc, v: View) {
   const liveBlocks = new Set(visible);
   for (const [id, bv] of blocks) {
     if (liveBlocks.has(id)) continue;
-    scene.remove(bv.obj);
+    content.remove(bv.obj);
     disposeCard(bv.card);
     blocks.delete(id);
   }
@@ -90,7 +90,7 @@ export function sync(d: Doc, v: View) {
 function createBlock(id: string, node: TextNode): BlockView {
   const card = createCard(id);
   card.group.position.copy(spawnPos(node));
-  scene.add(card.group);
+  content.add(card.group);
   const bv: BlockView = { obj: card.group, card, slot: 0, key: '', target: new THREE.Vector3(), animating: true, node };
   blocks.set(id, bv);
   return bv;
@@ -110,33 +110,8 @@ function restyle(bv: BlockView, key: string, selected: boolean) {
   bv.key = key;
 }
 
-// Ordenação de transparentes: o three usa o centro da geometria de cada objeto, e o centro do
-// bloco de texto não coincide com o da moldura — com a câmera inclinada o texto caía "atrás" da
-// própria moldura. Aqui todo objeto de um cartão usa a profundidade do grupo, e dentro do cartão
-// a moldura vem antes do texto. Resultado: cartões inteiros desenhados de trás para frente.
-const projScreen = new THREE.Matrix4();
-const tmpV = new THREE.Vector3();
-renderer.setTransparentSort((a, b) => {
-  if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
-  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
-  const ca = a.object.userData.card as THREE.Object3D | undefined;
-  const cb = b.object.userData.card as THREE.Object3D | undefined;
-  if (ca && ca === cb) return a.object.userData.layer - b.object.userData.layer;
-  const za = ca ? (ca.userData.depth as number) : a.z;
-  const zb = cb ? (cb.userData.depth as number) : b.z;
-  return za !== zb ? zb - za : a.id - b.id;
-});
-
-function updateCardDepths() {
-  // Em AR quem desenha é a câmera do XR (atualizada pelo renderer; aqui com 1 quadro de atraso, ok).
-  const cam = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
-  if (cam === camera) camera.updateMatrixWorld();
-  projScreen.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
-  for (const b of blocks.values()) {
-    b.obj.updateMatrixWorld();
-    b.obj.userData.depth = tmpV.setFromMatrixPosition(b.obj.matrixWorld).applyMatrix4(projScreen).z;
-  }
-}
+// Molduras e textos de todos os cartões são 2 lotes (ver card.ts), desenhados depois das páginas.
+content.add(cardLayer);
 
 // Fios de referência (bloco solto → página): todos num único LineSegments = 1 draw call.
 const tethers = new THREE.LineSegments(
@@ -144,7 +119,7 @@ const tethers = new THREE.LineSegments(
   new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25 }),
 );
 tethers.frustumCulled = false;
-scene.add(tethers);
+content.add(tethers);
 
 function rebuildTethers() {
   const pos = new Float32Array(blocks.size * 6);
@@ -164,7 +139,7 @@ function rebuildTethers() {
 }
 
 function disposeMesh(mesh: PlaneMesh) {
-  scene.remove(mesh);
+  content.remove(mesh);
   mesh.geometry.dispose();
   mesh.material.map?.dispose();
   mesh.material.dispose();
@@ -308,8 +283,9 @@ export function tick() {
     }
 
     const target = view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1;
-    const opacity = b.card.chrome.material.opacity;
+    const opacity = b.card.opacity;
     if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, THREE.MathUtils.lerp(opacity, target, 0.12));
+    placeCard(b.card);
   }
   if (tetherPos) tetherPos.needsUpdate = true;
 
@@ -319,7 +295,6 @@ export function tick() {
     if (camera.position.distanceTo(camTween.pos) < 0.05) camTween = null;
   }
   controls.update();
-  updateCardDepths();
   renderer.render(scene, camera);
 }
 
@@ -363,8 +338,7 @@ export const hitTargets = () => [...blocks.values()].map((b) => b.card.chrome);
 
 /** Diagnóstico (?stress): bytes do atlas de glifos compartilhado do troika. */
 export function glyphAtlasBytes(): number {
-  const b = blocks.values().next().value;
-  const img = (b?.card.body.material as { uniforms?: { uTroikaSDFTexture?: { value?: { image?: { width: number; height: number } } } } } | undefined)
+  const img = (cardText.material as { uniforms?: { uTroikaSDFTexture?: { value?: { image?: { width: number; height: number } } } } } | undefined)
     ?.uniforms?.uTroikaSDFTexture?.value?.image;
   return img ? img.width * img.height * 4 : 0;
 }

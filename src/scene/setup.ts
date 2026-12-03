@@ -4,6 +4,12 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 export const FLOOR_Y = -4.2;
 
 export const scene = new THREE.Scene();
+/**
+ * Raiz do conteúdo (páginas, blocos, fios). No desktop é identidade; em AR ganha escala de metros e
+ * posição à frente do usuário. Posições dos blocos são sempre locais a ela ("unidades de página").
+ */
+export const content = new THREE.Group();
+scene.add(content);
 export const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 120);
 camera.position.set(0, 1.4, 11.5);
 
