@@ -221,6 +221,17 @@ export function updateDrop() {
 }
 let dropKey = '';
 
+/** Bloco agarrado está abaixo de alguma página (fora dela, na largura dela)? Gesto de excluir em AR. */
+export function belowPage() {
+  const lead = drag.id && blocks.get(drag.id);
+  if (!lead) return false;
+  for (const pv of pages.values()) {
+    const local = lead.obj.position.clone().sub(pv.target).applyEuler(new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z));
+    if (Math.abs(local.x) < 3.6 && local.y < -4.6 && local.y > -14 && Math.abs(local.z) < 1.2) return true;
+  }
+  return false;
+}
+
 function layoutPages() {
   const count = doc.pages.length;
   doc.pages.forEach((p, idx) => {

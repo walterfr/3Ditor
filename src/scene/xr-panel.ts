@@ -101,11 +101,22 @@ function refresh() {
 }
 store.subscribe(refresh);
 
+// Modo A = painel à vista; modo C = só gestos (o painel aparece só durante uma edição, para ver o texto).
+let inXR = false;
+let gestureMode = false;
+const show = () => { panel.visible = inXR && (!gestureMode || editing); refresh(); };
+
 export function setPanelVisible(v: boolean) {
-  panel.visible = v;
+  inXR = v;
   if (!v && editing) cancelEdit();
-  refresh();
+  show();
 }
+/** Palma para cima: alterna painel (A) ↔ só gestos (C). */
+export function togglePanelMode() {
+  gestureMode = !gestureMode;
+  show();
+}
+export const isGestureMode = () => gestureMode;
 
 const raycaster = new THREE.Raycaster();
 /** Raio do controle no painel: aperta o botão atingido (se ativo). true = o painel consumiu o toque. */
@@ -134,21 +145,23 @@ document.body.appendChild(input);
 let editing = false;
 let original = '';
 
-function startEdit() {
+/** Edita o bloco selecionado com o teclado do sistema (botão Editar ou gesto de segurar parado). */
+export function startEdit() {
   const f = first();
   if (!f) return;
   original = input.value = f.text;
   editing = true;
   input.focus();
-  refresh();
+  show();
 }
+export const isEditing = () => editing;
 /** Grava se mudou. Chamado direto (Enter) e no blur: sem foco na janela o blur nem dispara. */
 function commitEdit() {
   if (!editing) return;
   editing = false;
   input.blur();
   if (input.value !== original) actions.edit(input.value);
-  else refresh();
+  show();
 }
 function cancelEdit() {
   input.value = original; // commit vê "sem mudança" e não grava

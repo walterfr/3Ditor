@@ -89,7 +89,7 @@ Ao migrar do protótipo para um projeto estruturado:
 
 ### Fase 3 — Realidade Aumentada (WebXR)
 - [x] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
-- [ ] Mapear gestos de pinça (*hand tracking*) ou controles VR para arrastar em X/Y/Z e quebrar/reagrupar blocos.
+- [x] Mapear gestos de pinça (*hand tracking*) ou controles VR para arrastar em X/Y/Z e quebrar/reagrupar blocos. (modo C, autoteste 18/18)
 - [ ] Implementar entrada híbrida (teclado físico + ditado por voz via Web Speech API).
 
 ---
@@ -172,5 +172,6 @@ O tempo de quadro varia ±10 ms entre execuções nesta máquina; o ganho seguro
 - **Interface no Quest (decidido):** **A + modo C** — painel flutuante próprio (mesmos cartões/texto troika; botões essenciais; teclado do sistema do Quest via campo HTML invisível) **e** um modo alternativo só de gestos, alternável.
 - **Base técnica pronta:** o conteúdo vive no grupo `content` (setup.ts); AR escala só ele. Mouse e controle/mão XR passam por `grab/dragTo/release` (interaction.ts): arrastar com controle já funciona em AR. Autoteste AR: 7/7.
 - **Orçamento de quadro (medido no PC, 2026-12-03):** ~3 draw calls por bloco; lógica JS do quadro ≈ 0,2 ms (irrelevante). 363 blocos = 1104 calls ≈ 11 ms de CPU de render no PC. No Quest (≈3× mais lento, dois olhos) o limite estimado é **~50–60 blocos visíveis** a 72 Hz — uma página quebrada em palavras (~360) passa 4–6× disso. **Feito:** molduras num `BatchedMesh` + textos num `BatchedText` (card.ts) → 4 calls para todos os cartões; 447 blocos: 1358 → 21 calls, 15,8 → 1,9 ms. Concessões: texto atrás de cartão esmaecido some/aparece por limiar (alfa 0,5); cartões não são escurecidos por página translúcida à frente; cartões no mesmo z exato mostram os dois textos.
-- **Painel A feito** (xr-panel.ts): 7 botões na cena AR (Quebrar, Reagrupar, Unir, Editar, Excluir, Desfazer, Refazer), linha de status, toque no painel nunca mexe em blocos. Editar = textarea invisível focado (teclado do Quest: **não verificado** no emulador). Autoteste AR: 11/11. Falta: confirmar no Quest posição/leitura do painel e o teclado; modo C (gestos).
+- **Painel A feito** (xr-panel.ts): 7 botões na cena AR (Quebrar, Reagrupar, Unir, Editar, Excluir, Desfazer, Refazer), linha de status, toque no painel nunca mexe em blocos. Editar = textarea invisível focado (teclado do Quest: **não verificado** no emulador). Autoteste AR: 11/11. Falta: confirmar no Quest posição/leitura do painel e o teclado.
+- **Modo C feito** (xr.ts): todo o vocabulário de gestos, com controle ou mão; vale também com o painel à vista. Palma para cima alterna A ↔ C (histerese 0,7/0,3); em C o painel reaparece só durante uma edição. Excluir = soltar abaixo da página (só em AR). Limiares (1 s, aproximar 40%, palma) a ajustar no aparelho.
 - **Gestos do modo C (aprovados, ajustáveis com o uso):** apontar + pinça rápida = selecionar; pinçar e segurar + mover = arrastar (com encaixe); pinça dupla = quebrar; pinça com as duas mãos aproximando = reagrupar; pinçar e segurar parado (~1 s) = editar (teclado do Quest); arrastar para baixo, fora da página, e soltar = excluir (desfazível); palma para cima = alterna painel (A) / só gestos (C).

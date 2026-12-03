@@ -8,7 +8,7 @@ import './scene/interaction';
 import { initHud, renderHud } from './ui/hud';
 import { initModal } from './ui/modal';
 import { initDrawer } from './ui/drawer';
-import { initXR } from './scene/xr';
+import { initXR, xrFrame } from './scene/xr';
 
 // Títulos das páginas são desenhados em Canvas: espera a fonte Inter (no máx. 1,5 s) para não medir com fallback.
 await Promise.race([document.fonts.load('500 26px Inter'), new Promise((r) => setTimeout(r, 1500))]);
@@ -24,7 +24,7 @@ const render = () => {
 };
 store.subscribe(render);
 render();
-renderer.setAnimationLoop(tick);
+renderer.setAnimationLoop(() => { xrFrame(); tick(); });
 
 if (STRESS) stress();
 else autosave(store, toast);

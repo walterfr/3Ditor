@@ -7,7 +7,8 @@ import { content, renderer } from './setup';
 import { blocks } from './view';
 import { actions, posOf, store, toast } from '../app';
 import { visibleIds } from '../model/doc';
-import { panelButtonPos, panelVisible } from './xr-panel';
+import { isEditing, isGestureMode, panelButtonPos, panelVisible } from './xr-panel';
+import * as THREE from 'three';
 
 type Remote = { dispatch(method: string, params?: Record<string, unknown>): Promise<unknown> };
 
@@ -68,6 +69,72 @@ export async function runXRSelfTest(remote: Remote) {
     check('painel: Quebrar divide o parágrafo', !visibleIds(store.doc).includes(para) && store.view.selection[0] !== para, store.view.selection.join());
     await press('Desfazer');
     check('painel: Desfazer restaura', visibleIds(store.doc).includes(para));
+
+    // Gestos (modo C). Posição do bloco recalculada: o fluxo da página pode tê-lo movido.
+    const R = 'controller-right';
+    const aimAt = async (dev: string, q: { x: number; y: number; z: number }) => step(remote.dispatch('look_at', { device: dev, target: { x: q.x, y: q.y, z: q.z } }));
+    const pinch = (dev: string, v: number) => step(remote.dispatch('set_select_value', { device: dev, value: v }));
+    const at = (k: string) => blocks.get(k)!.obj.getWorldPosition(new THREE.Vector3());
+
+    await aimAt(R, at(id));
+    await pinch(R, 1);
+    await wait(1400);
+    check('gesto: segurar parado ~1 s edita', isEditing());
+    await pinch(R, 0);
+    document.querySelector('textarea[aria-label="Editar bloco"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    const q = at(id);
+    await aimAt(R, q);
+    await pinch(R, 1);
+    await wait(300);
+    await aimAt(R, { x: q.x, y: q.y - 0.6, z: q.z }); // ~7,5 unidades abaixo: sai pela base da página
+    await wait(300);
+    await pinch(R, 0);
+    await wait(300);
+    check('gesto: soltar abaixo da página exclui', !visibleIds(store.doc).includes(id));
+    actions.undo();
+    check('excluir por gesto é desfazível', visibleIds(store.doc).includes(id));
+
+    // Reagrupar: quebra o parágrafo, agarra um filho com a direita, pinça com a esquerda e aproxima as mãos.
+    actions.select([para]);
+    actions.split();
+    const child = store.view.selection[0];
+    await wait(500);
+    const r0 = ((await step(remote.dispatch('get_transform', { device: R }))) as { position: { x: number; y: number; z: number } }).position;
+    const L = 'controller-left';
+    await step(remote.dispatch('set_transform', { device: L, position: { x: r0.x - 0.5, y: r0.y, z: r0.z } }));
+    await aimAt(R, at(child));
+    await pinch(R, 1);
+    await pinch(L, 1);
+    await wait(200);
+    await step(remote.dispatch('set_transform', { device: L, position: { x: r0.x - 0.1, y: r0.y, z: r0.z } }));
+    await wait(300);
+    await pinch(L, 0);
+    await pinch(R, 0);
+    await wait(300);
+    check('gesto: duas mãos se aproximando reagrupam', visibleIds(store.doc).includes(para), `filho ${child?.slice(0, 8)}`);
+    actions.undo();
+    actions.undo();
+
+    // Mãos: pinça seleciona; palma para cima alterna painel A ↔ só gestos C.
+    await step(remote.dispatch('set_input_mode', { mode: 'hand' }));
+    await wait(300);
+    actions.select([]);
+    await aimAt('hand-right', at(id));
+    await step(remote.dispatch('select', { device: 'hand-right' }));
+    await wait(300);
+    check('mão: pinça seleciona', store.view.selection[0] === id, store.view.selection.join());
+    const palmTo = async (y: number) => {
+      await step(remote.dispatch('set_transform', { device: 'hand-left', anchor: 'wrist', orientation: { fingers: { x: 0, y: 0, z: -1 }, palm: { x: 0, y, z: 0 } } }));
+      await wait(300);
+    };
+    await palmTo(-1);
+    await palmTo(1);
+    check('palma para cima: modo só gestos (painel some)', isGestureMode() && !panelVisible());
+    await palmTo(-1);
+    await palmTo(1);
+    check('palma para cima de novo: volta o painel', !isGestureMode() && panelVisible());
+    await step(remote.dispatch('set_input_mode', { mode: 'controller' }));
 
     await renderer.xr.getSession()!.end();
     await wait(300);
