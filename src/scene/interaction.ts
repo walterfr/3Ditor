@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, controls, renderer } from './setup';
-import { blocks, drag, meshes } from './view';
+import { blocks, drag, hitTargets } from './view';
 import { actions, store } from '../app';
 import { syncSliders } from '../ui/hud';
 
@@ -22,7 +22,7 @@ function aim(e: { clientX: number; clientY: number }) {
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   aim(e);
-  const hit = raycaster.intersectObjects(meshes(), false)[0];
+  const hit = raycaster.intersectObjects(hitTargets(), false)[0];
   const sel = store.view.selection;
   if (!hit) {
     if (!e.shiftKey) actions.select([]);
@@ -42,7 +42,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.shiftKey) actions.select(sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]);
   else if (!sel.includes(id)) actions.select([id]);
 
-  const mesh = blocks.get(id)!.mesh;
+  const mesh = blocks.get(id)!.obj;
   drag.id = id;
   moved = false;
   controls.enabled = false;
@@ -58,16 +58,16 @@ addEventListener('pointermove', (e) => {
   const b = drag.id && blocks.get(drag.id);
   if (!b) return;
   if (e.shiftKey) {
-    b.mesh.position.z = THREE.MathUtils.clamp(startZ + (startY - e.clientY) * 0.025, -14, 10);
+    b.obj.position.z = THREE.MathUtils.clamp(startZ + (startY - e.clientY) * 0.025, -14, 10);
   } else {
     aim(e);
     const p = new THREE.Vector3();
     if (raycaster.ray.intersectPlane(plane, p)) {
       p.add(grabOffset);
-      b.mesh.position.x = p.x;
-      b.mesh.position.y = p.y;
+      b.obj.position.x = p.x;
+      b.obj.position.y = p.y;
       startY = e.clientY;
-      startZ = b.mesh.position.z;
+      startZ = b.obj.position.z;
     }
   }
   moved = true;
@@ -80,15 +80,15 @@ addEventListener('pointerup', () => {
   drag.id = null;
   controls.enabled = true;
   const b = blocks.get(id);
-  if (moved && b) actions.moveTo([id], () => ({ ...b.mesh.position })); // só um clique não desancora
+  if (moved && b) actions.moveTo([id], () => ({ ...b.obj.position })); // só um clique não desancora
 });
 
 addEventListener('wheel', (e) => {
   const b = drag.id && blocks.get(drag.id);
   if (!b) return;
   e.preventDefault();
-  b.mesh.position.z = THREE.MathUtils.clamp(b.mesh.position.z - e.deltaY * 0.004, -14, 10);
-  startZ = b.mesh.position.z;
+  b.obj.position.z = THREE.MathUtils.clamp(b.obj.position.z - e.deltaY * 0.004, -14, 10);
+  startZ = b.obj.position.z;
   moved = true;
   syncSliders();
 }, { passive: false });

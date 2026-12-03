@@ -5,11 +5,13 @@ import { LEVELS } from '../model/levels';
 import { vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
 import { camera, controls, renderer, scene, setGridTheme } from './setup';
-import { createCardTexture, createPageTexture } from './textures';
+import { createPageTexture } from './textures';
+import { createCard, disposeCard, setCardOpacity, updateCard, type Card } from './card';
 
 type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
-interface BlockView { mesh: PlaneMesh; tether: THREE.Line; key: string; target: THREE.Vector3; animating: boolean; node: TextNode; bytes: number }
+/** obj = grupo do cartão (moldura + textos); é ele que se move. */
+interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode }
 interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler }
 
 export const blocks = new Map<string, BlockView>();
@@ -60,33 +62,26 @@ export function sync(d: Doc, v: View) {
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
     const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}`;
-    if (bv.key !== key) retexture(bv, key, sel.has(id));
-    bv.mesh.scale.setScalar(node.scale);
+    if (bv.key !== key) restyle(bv, key, sel.has(id));
+    bv.obj.scale.setScalar(node.scale);
     targetOf(node, bv.target);
     if (id !== drag.id) bv.animating = true;
   }
   const liveBlocks = new Set(visible);
   for (const [id, bv] of blocks) {
     if (liveBlocks.has(id)) continue;
-    disposeMesh(bv.mesh);
-    scene.remove(bv.tether);
-    bv.tether.geometry.dispose();
-    (bv.tether.material as THREE.Material).dispose();
+    scene.remove(bv.obj);
+    disposeCard(bv.card);
     blocks.delete(id);
   }
+  rebuildTethers();
 }
 
 function createBlock(id: string, node: TextNode): BlockView {
-  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide }));
-  mesh.userData.id = id;
-  mesh.position.copy(spawnPos(node));
-  scene.add(mesh);
-  const tether = new THREE.Line(
-    new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineBasicMaterial({ transparent: true, opacity: 0.25 }),
-  );
-  scene.add(tether);
-  const bv: BlockView = { mesh, tether, key: '', target: new THREE.Vector3(), animating: true, node, bytes: 0 };
+  const card = createCard(id);
+  card.group.position.copy(spawnPos(node));
+  scene.add(card.group);
+  const bv: BlockView = { obj: card.group, card, slot: 0, key: '', target: new THREE.Vector3(), animating: true, node };
   blocks.set(id, bv);
   return bv;
 }
@@ -94,25 +89,66 @@ function createBlock(id: string, node: TextNode): BlockView {
 /** Filho nasce no pai; pai reagrupado nasce no centro dos filhos; o resto nasce no alvo. */
 function spawnPos(node: TextNode): THREE.Vector3 {
   const parent = node.parent && blocks.get(node.parent);
-  if (parent) return parent.mesh.position.clone();
+  if (parent) return parent.obj.position.clone();
   const kids = [...blocks.values()].filter((b) => b.node.parent === node.id);
-  if (kids.length) return kids.reduce((s, b) => s.add(b.mesh.position), new THREE.Vector3()).divideScalar(kids.length);
+  if (kids.length) return kids.reduce((s, b) => s.add(b.obj.position), new THREE.Vector3()).divideScalar(kids.length);
   return targetOf(node, new THREE.Vector3());
 }
 
-function retexture(bv: BlockView, key: string, selected: boolean) {
-  const { texture, width, height, bytes } = createCardTexture(bv.node.text.trim(), bv.node.level, selected, view.dark);
-  bv.mesh.material.map?.dispose();
-  bv.mesh.material.map = texture;
-  bv.mesh.material.needsUpdate = true;
-  const g = bv.mesh.geometry.parameters;
-  if (Math.abs(g.width - width) > 0.01 || Math.abs(g.height - height) > 0.01) {
-    bv.mesh.geometry.dispose();
-    bv.mesh.geometry = new THREE.PlaneGeometry(width, height);
-  }
-  (bv.tether.material as THREE.LineBasicMaterial).color.set(LEVELS[bv.node.level].color);
+function restyle(bv: BlockView, key: string, selected: boolean) {
+  updateCard(bv.card, bv.node.text.trim(), bv.node.level, selected, view.dark);
   bv.key = key;
-  bv.bytes = bytes;
+}
+
+// Ordenação de transparentes: o three usa o centro da geometria de cada objeto, e o centro do
+// bloco de texto não coincide com o da moldura — com a câmera inclinada o texto caía "atrás" da
+// própria moldura. Aqui todo objeto de um cartão usa a profundidade do grupo, e dentro do cartão
+// a moldura vem antes do texto. Resultado: cartões inteiros desenhados de trás para frente.
+const projScreen = new THREE.Matrix4();
+const tmpV = new THREE.Vector3();
+renderer.setTransparentSort((a, b) => {
+  if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+  if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+  const ca = a.object.userData.card as THREE.Object3D | undefined;
+  const cb = b.object.userData.card as THREE.Object3D | undefined;
+  if (ca && ca === cb) return a.object.userData.layer - b.object.userData.layer;
+  const za = ca ? (ca.userData.depth as number) : a.z;
+  const zb = cb ? (cb.userData.depth as number) : b.z;
+  return za !== zb ? zb - za : a.id - b.id;
+});
+
+function updateCardDepths() {
+  camera.updateMatrixWorld();
+  projScreen.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+  for (const b of blocks.values()) {
+    b.obj.updateMatrixWorld();
+    b.obj.userData.depth = tmpV.setFromMatrixPosition(b.obj.matrixWorld).applyMatrix4(projScreen).z;
+  }
+}
+
+// Fios de referência (bloco solto → página): todos num único LineSegments = 1 draw call.
+const tethers = new THREE.LineSegments(
+  new THREE.BufferGeometry(),
+  new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25 }),
+);
+tethers.frustumCulled = false;
+scene.add(tethers);
+
+function rebuildTethers() {
+  const pos = new Float32Array(blocks.size * 6);
+  const col = new Float32Array(blocks.size * 6);
+  const c = new THREE.Color();
+  let i = 0;
+  for (const b of blocks.values()) {
+    b.slot = i;
+    c.set(LEVELS[b.node.level].color);
+    col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+    i++;
+  }
+  tethers.geometry.dispose();
+  tethers.geometry = new THREE.BufferGeometry();
+  tethers.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  tethers.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
 }
 
 function disposeMesh(mesh: PlaneMesh) {
@@ -155,34 +191,35 @@ export function tick() {
   }
 
   const focus = blocks.get(view.selection[0]);
-  const focalZ = focus ? focus.mesh.position.z : (pages.get(doc.pages[view.activePage]?.id)?.mesh.position.z ?? 0);
+  const focalZ = focus ? focus.obj.position.z : (pages.get(doc.pages[view.activePage]?.id)?.mesh.position.z ?? 0);
 
+  const tetherPos = tethers.geometry.attributes.position as THREE.BufferAttribute | undefined;
   for (const [id, b] of blocks) {
     if (b.animating && id !== drag.id) {
-      b.mesh.position.lerp(b.target, 0.11);
-      if (b.mesh.position.distanceTo(b.target) < 0.01) {
-        b.mesh.position.copy(b.target);
+      b.obj.position.lerp(b.target, 0.11);
+      if (b.obj.position.distanceTo(b.target) < 0.01) {
+        b.obj.position.copy(b.target);
         b.animating = false;
       }
     }
 
     const page = pages.get(b.node.pageId);
-    if (b.node.anchored && page && id !== drag.id) b.mesh.rotation.copy(page.mesh.rotation);
-    else b.mesh.rotation.y = THREE.MathUtils.lerp(b.mesh.rotation.y, 0, 0.08);
+    if (b.node.anchored && page && id !== drag.id) b.obj.rotation.copy(page.mesh.rotation);
+    else b.obj.rotation.y = THREE.MathUtils.lerp(b.obj.rotation.y, 0, 0.08);
 
-    b.tether.visible = !b.node.anchored && !!page;
-    if (b.tether.visible) {
-      const a = b.tether.geometry.attributes.position as THREE.BufferAttribute;
-      const p = b.mesh.position;
-      const q = page!.mesh.position;
-      a.setXYZ(0, p.x, p.y, p.z - 0.02);
-      a.setXYZ(1, q.x, q.y, q.z);
-      a.needsUpdate = true;
+    if (tetherPos) {
+      // Ancorado: segmento de comprimento zero (invisível)
+      const p = b.obj.position;
+      const q = !b.node.anchored && page ? page.mesh.position : p;
+      tetherPos.setXYZ(b.slot * 2, p.x, p.y, p.z - 0.02);
+      tetherPos.setXYZ(b.slot * 2 + 1, q.x, q.y, q.z);
     }
 
-    const target = view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.mesh.position.z - focalZ) * 0.22, 0.14, 1) : 1;
-    b.mesh.material.opacity = THREE.MathUtils.lerp(b.mesh.material.opacity, target, 0.12);
+    const target = view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1;
+    const opacity = b.card.chrome.material.opacity;
+    if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, THREE.MathUtils.lerp(opacity, target, 0.12));
   }
+  if (tetherPos) tetherPos.needsUpdate = true;
 
   if (camTween) {
     camera.position.lerp(camTween.pos, 0.08);
@@ -190,6 +227,7 @@ export function tick() {
     if (camera.position.distanceTo(camTween.pos) < 0.05) camTween = null;
   }
   controls.update();
+  updateCardDepths();
   renderer.render(scene, camera);
 }
 
@@ -202,7 +240,7 @@ export function flyTo(pos: Vec3, look: Vec3) {
 /** Posição atual no mundo: do mesh (folha) ou centro dos descendentes visíveis (nó expandido). */
 export function worldPos(d: Doc, id: string): Vec3 {
   const b = blocks.get(id);
-  if (b) return toVec(b.mesh.position);
+  if (b) return toVec(b.obj.position);
   const kids = d.nodes[id]?.children ?? [];
   const ps = kids.map((k) => worldPos(d, k));
   return ps.length ? vec(...(['x', 'y', 'z'] as const).map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as [number, number, number]) : vec();
@@ -220,13 +258,21 @@ export function nearestPage(pos: Vec3): { pageId: string; offset: Vec3 } {
 }
 
 /** Prévia ao vivo (sliders): move o mesh sem commit. */
-export function preview(id: string, fn: (m: PlaneMesh) => void) {
+export function preview(id: string, fn: (o: THREE.Object3D) => void) {
   const b = blocks.get(id);
   if (!b) return;
-  fn(b.mesh);
-  b.target.copy(b.mesh.position);
+  fn(b.obj);
+  b.target.copy(b.obj.position);
   b.animating = false;
 }
 
-export const meshes = () => [...blocks.values()].map((b) => b.mesh);
-export const textureBytes = () => [...blocks.values()].reduce((s, b) => s + b.bytes, 0);
+/** Alvos de clique: só as molduras (userData.id = id do nó). */
+export const hitTargets = () => [...blocks.values()].map((b) => b.card.chrome);
+
+/** Diagnóstico (?stress): bytes do atlas de glifos compartilhado do troika. */
+export function glyphAtlasBytes(): number {
+  const b = blocks.values().next().value;
+  const img = (b?.card.body.material as { uniforms?: { uTroikaSDFTexture?: { value?: { image?: { width: number; height: number } } } } } | undefined)
+    ?.uniforms?.uTroikaSDFTexture?.value?.image;
+  return img ? img.width * img.height * 4 : 0;
+}

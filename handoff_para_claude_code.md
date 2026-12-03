@@ -82,7 +82,7 @@ Ao migrar do protótipo para um projeto estruturado:
 - [x] Criar testes unitários (Vitest) para o separador silábico `splitSyllablesPT`.
 
 ### Fase 2 — Experiência Espacial Avançada
-- [ ] Substituir texturas Canvas 2D por `troika-three-text` (MSDF).
+- [x] Substituir texturas Canvas 2D por `troika-three-text` (MSDF) — ver seção 8.
 - [ ] Implementar **encaixe magnético** com pré-visualização de slot ao arrastar blocos sobre uma página.
 - [ ] Permitir arrastar múltiplos blocos simultaneamente quando selecionados com `Shift + Clique`.
 - [ ] Adicionar edição inline rápida sem depender apenas de modal.
@@ -129,3 +129,22 @@ Documento inicial explodido até letras: **798 blocos ≈ 220 MB de texturas Can
 - Gestos da Fase 3 precisam cobrir dois modelos: raio de mão/controle (Quest) e olhar + pinça via `transient-pointer` (Vision Pro).
 - Alvo de AR mais barato: Android com `dom-overlay` (HUD em HTML e teclado nativo continuam funcionando).
 - Antes da Fase 3: definir o uso principal (pedagógico/sílabas vs. escrita longa) e testar com usuários no desktop.
+
+---
+
+## 8. Fase 2 — texto vetorial (troika)
+
+- Cartão = moldura em geometria (fundo, borda, ponto de nível; cores por vértice, 1 draw call) + `Text` do troika (`src/scene/card.ts`). Fonte Inter local via `@fontsource/inter` (`.woff`; troika não lê `.woff2`). Páginas continuam em Canvas (só uma textura por página).
+- three atualizado para 0.187 (troika 0.54 usava API removida e enchia o console de avisos no 0.160).
+- **Ordenação própria de transparentes** (`renderer.setTransparentSort` em `view.ts`): o three ordena pelo centro da geometria, que difere entre texto e moldura; com câmera inclinada o texto sumia atrás da própria moldura. Agora cada cartão usa a profundidade do grupo e desenha moldura → texto. Texto não grava profundidade, para que um cartão sobreposto no mesmo plano o cubra inteiro.
+- Fios de referência num único `LineSegments`.
+- Rótulo de nível ("PALAVRA", "SÍLABA", "LETRA") só em parágrafo/período; nos cartões pequenos o ponto e a borda coloridos indicam o nível.
+
+| `?stress` (798 blocos) | Canvas (antes) | troika (depois) |
+|---|---|---|
+| Memória de texturas dos blocos | ~220 MB | ~1 MB (atlas de glifos compartilhado) |
+| Texturas | 801 | 4 |
+| Draw calls | 2402 | 2393 |
+| ms/quadro (quadro forçado + `readPixels`) | 38 (1 execução) | ~32 (2 execuções) |
+
+O tempo de quadro varia ±10 ms entre execuções nesta máquina; o ganho seguro é a memória. Medido em desktop, não em headset.

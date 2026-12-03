@@ -1,0 +1,30 @@
+// Tipos mínimos: o pacote troika-three-text não traz declarações. Só o que o projeto usa.
+declare module 'troika-three-text' {
+  import type { BufferGeometry, Material, Mesh } from 'three';
+
+  export interface TextRenderInfo {
+    /** [minX, minY, maxX, maxY] no plano local do texto. */
+    blockBounds: [number, number, number, number];
+  }
+
+  export class Text extends Mesh<BufferGeometry, Material> {
+    text: string;
+    font: string | null;
+    fontSize: number;
+    color: string | number;
+    fillOpacity: number;
+    anchorX: number | 'left' | 'center' | 'right';
+    anchorY: number | 'top' | 'middle' | 'bottom';
+    textAlign: 'left' | 'right' | 'center' | 'justify';
+    lineHeight: number | 'normal';
+    maxWidth: number;
+    whiteSpace: 'normal' | 'nowrap';
+    overflowWrap: 'normal' | 'break-word';
+    depthOffset: number;
+    readonly textRenderInfo: TextRenderInfo | null;
+    sync(callback?: () => void): void;
+    dispose(): void;
+  }
+
+  export function preloadFont(options: { font: string; characters?: string | string[] }, callback: () => void): void;
+}

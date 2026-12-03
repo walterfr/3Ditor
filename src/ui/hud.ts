@@ -72,7 +72,7 @@ export function initHud() {
     on(`slider-${axis}`, () => {
       const [id] = store.view.selection;
       const b = id && blocks.get(id);
-      if (b) actions.moveTo([id], () => ({ ...b.mesh.position }));
+      if (b) actions.moveTo([id], () => ({ ...b.obj.position }));
     }, 'change');
   }
   on('slider-scale', (e) => {
@@ -141,11 +141,11 @@ export function syncSliders() {
   const [id] = store.view.selection;
   const b = blocks.get(id);
   if (!b) return;
-  const p = drag.id === id ? b.mesh.position : b.target;
+  const p = drag.id === id ? b.obj.position : b.target;
   for (const axis of ['x', 'y', 'z'] as const) {
     $<HTMLInputElement>(`slider-${axis}`).value = p[axis].toFixed(2);
     $(`val-${axis}`).textContent = p[axis].toFixed(2);
   }
-  $<HTMLInputElement>('slider-scale').value = b.mesh.scale.x.toFixed(2);
-  $('val-scale').textContent = `${b.mesh.scale.x.toFixed(2)}x`;
+  $<HTMLInputElement>('slider-scale').value = b.obj.scale.x.toFixed(2);
+  $('val-scale').textContent = `${b.obj.scale.x.toFixed(2)}x`;
 }
