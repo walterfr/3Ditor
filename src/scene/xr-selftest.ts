@@ -70,6 +70,16 @@ export async function runXRSelfTest(remote: Remote) {
     await press('Desfazer');
     check('painel: Desfazer restaura', visibleIds(store.doc).includes(para));
 
+    // Novo: abre o campo (teclado do sistema/físico); Enter cria o bloco com o texto digitado.
+    await press('Novo');
+    const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Editar bloco"]')!;
+    const n0 = Object.keys(store.doc.nodes).length;
+    field.value = 'Bloco do teclado.';
+    field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    const novo = store.view.selection[0];
+    check('painel: Novo cria bloco pelo teclado', Object.keys(store.doc.nodes).length === n0 + 1 && store.doc.nodes[novo]?.text.trim() === 'Bloco do teclado.');
+    actions.undo();
+
     // Gestos (modo C). Posição do bloco recalculada: o fluxo da página pode tê-lo movido.
     const R = 'controller-right';
     const aimAt = async (dev: string, q: { x: number; y: number; z: number }) => step(remote.dispatch('look_at', { device: dev, target: { x: q.x, y: q.y, z: q.z } }));

@@ -90,7 +90,7 @@ Ao migrar do protótipo para um projeto estruturado:
 ### Fase 3 — Realidade Aumentada (WebXR)
 - [x] Integrar botão `Entrar em AR` via WebXR (`immersive-ar`).
 - [x] Mapear gestos de pinça (*hand tracking*) ou controles VR para arrastar em X/Y/Z e quebrar/reagrupar blocos. (modo C, autoteste 18/18)
-- [ ] Implementar entrada híbrida (teclado físico + ditado por voz via Web Speech API).
+- [x] Implementar entrada híbrida (teclado físico + ditado por voz via Web Speech API). PC: botão Ditar (pt-BR; frase → campo em foco ou bloco novo; áudio vai aos servidores do Google no Chrome). Quest: botão Novo no painel; teclado do sistema (com o microfone dele) ou físico no mesmo campo.
 
 ---
 
