@@ -109,6 +109,7 @@ function follow(lead: THREE.Vector3) {
   const delta = lead.clone().sub(starts.get(drag.id!)!);
   for (const [s, start] of starts) if (s !== drag.id) blocks.get(s)?.obj.position.copy(start).add(delta);
   updateDrop();
+  if (drag.snap?.impact) release(); // bateu forte numa irmã: reagrupa já, sem esperar soltar
 }
 
 addEventListener('pointerup', () => release());

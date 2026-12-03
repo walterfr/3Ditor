@@ -126,19 +126,19 @@ export async function runXRSelfTest(remote: Remote) {
     actions.undo();
     actions.undo();
 
-    // Reencaixe: arrasta a 2ª peça para cima da 1ª (colisão) e solta → a família se reagrupa.
+    // Reencaixe: leva a 2ª peça de uma vez até a 1ª (impacto) → a família se reagrupa ainda segurando.
     actions.select([para]);
     actions.split();
-    await wait(500);
+    for (let i = 0; i < 50 && [...blocks.values()].some((b) => b.obj.position.distanceTo(b.target) > 0.3); i++) await wait(100); // peças se afastam do pai
     const [k1, k2] = store.doc.nodes[para].children!;
     await aimAt(R, at(k2));
     await pinch(R, 1);
     await wait(200);
-    await aimAt(R, at(k1));
+    await aimAt(R, at(k1)); // salto de um quadro = chega rápido = impacto
     await wait(300);
+    check('impacto forte em peça irmã reagrupa sem soltar', visibleIds(store.doc).includes(para));
     await pinch(R, 0);
     await wait(300);
-    check('colidir com peça irmã reagrupa', visibleIds(store.doc).includes(para));
     actions.undo();
     actions.undo();
 
