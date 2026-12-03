@@ -1,11 +1,11 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, regroup, remove, setScale, split, vec,
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, place, regroup, remove, setScale, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
 import { loadLocal } from './store/persistence';
-import { nearestPage, worldPos } from './scene/view';
+import { nearestPage, worldPos, type Drop } from './scene/view';
 
 /** ?stress → documento novo, explodido até letras, sem salvar (ver main.ts). */
 export const STRESS = new URLSearchParams(location.search).has('stress');
@@ -57,6 +57,12 @@ export const actions = {
     return r;
   },
   moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
+  /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
+  place: (ids: string[], drop: Drop) => {
+    const order = visibleIds(store.doc);
+    const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side));
+  },
   nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
   setZ: (z: number) => actions.moveTo(sel(), withZ(() => z)),
   setScale: (s: number) => { if (sel().length) store.commit((d) => setScale(d, sel(), s)); },
