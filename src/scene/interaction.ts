@@ -4,6 +4,7 @@ import { camera, controls, renderer } from './setup';
 import { blocks, drag, hitTargets, updateDrop } from './view';
 import { actions, store } from '../app';
 import { syncSliders } from '../ui/hud';
+import { editInline } from '../ui/modal';
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -124,6 +125,7 @@ addEventListener('keydown', (e) => {
   else if (mod && e.code === 'KeyY') { e.preventDefault(); actions.redo(); }
   else if (mod) return;
   else if (e.code === 'Space' && store.view.selection.length === 1) { e.preventDefault(); actions.split(); }
+  else if ((e.key === 'Enter' || e.key === 'F2') && store.view.selection.length === 1) { e.preventDefault(); editInline(); }
   else if ((e.code === 'KeyW' || e.code === 'KeyQ') && hasSel) actions.nudgeZ(-0.35);
   else if ((e.code === 'KeyS' || e.code === 'KeyE') && hasSel) actions.nudgeZ(0.35);
   else if ((e.key === 'Delete' || e.key === 'Backspace') && hasSel) actions.remove();
