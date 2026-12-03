@@ -2,9 +2,9 @@
 // Entra em AR, aponta o controle para um bloco e "toca", aponta para o vazio e "toca", sai do AR.
 // Resultado no console, num aviso e em window.xrTestReport.
 // ponytail: roda dentro da própria página; para CI, levar a mesma sequência para Playwright.
-import { renderer, scene } from './setup';
+import { content, renderer } from './setup';
 import { blocks } from './view';
-import { actions, store, toast } from '../app';
+import { actions, posOf, store, toast } from '../app';
 
 type Remote = { dispatch(method: string, params?: Record<string, unknown>): Promise<unknown> };
 
@@ -21,7 +21,7 @@ export async function runXRSelfTest(remote: Remote) {
     btn.click();
     for (let i = 0; i < 50 && !renderer.xr.isPresenting; i++) await wait(100);
     check('sessão AR aberta', renderer.xr.isPresenting);
-    check('cena em escala de metros', scene.scale.x === 0.08 && document.body.classList.contains('xr'));
+    check('cena em escala de metros', content.scale.x === 0.08 && document.body.classList.contains('xr'));
 
     const [id, b] = [...blocks].find(([k]) => store.doc.nodes[k].anchored) ?? [];
     if (!id || !b) throw new Error('nenhum bloco ancorado');
@@ -37,9 +37,22 @@ export async function runXRSelfTest(remote: Remote) {
     await wait(300);
     check('tocar no vazio limpa a seleção', store.view.selection.length === 0);
 
+    // Arrastar: aperta no bloco, move o controle 40 cm para a direita (fora da página), solta.
+    const x0 = posOf(id).x;
+    await step(remote.dispatch('look_at', { device: 'controller-right', target: { x: p.x, y: p.y, z: p.z } }));
+    await step(remote.dispatch('set_select_value', { device: 'controller-right', value: 1 }));
+    await wait(300);
+    await step(remote.dispatch('look_at', { device: 'controller-right', target: { x: p.x + 0.4, y: p.y, z: p.z } }));
+    await wait(300);
+    await step(remote.dispatch('set_select_value', { device: 'controller-right', value: 0 }));
+    await wait(300);
+    const dx = posOf(id).x - x0;
+    check('arrastar com o controle move o bloco', dx > 2, `Δx local ${dx.toFixed(2)}`);
+    actions.undo();
+
     await renderer.xr.getSession()!.end();
     await wait(300);
-    check('sair do AR restaura a cena', !renderer.xr.isPresenting && scene.scale.x === 1 && btn.textContent === 'Entrar em AR');
+    check('sair do AR restaura a cena', !renderer.xr.isPresenting && content.scale.x === 1 && btn.textContent === 'Entrar em AR');
   } catch (e) {
     check('execução', false, (e as Error).message);
   }

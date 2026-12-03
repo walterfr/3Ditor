@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { LEVELS } from '../model/levels';
 import { spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
-import { camera, controls, renderer, scene, setGridTheme } from './setup';
+import { camera, content, controls, renderer, scene, setGridTheme } from './setup';
 import { createPageTexture } from './textures';
 import { cardLayoutVersion, createCard, disposeCard, setCardOpacity, updateCard, type Card } from './card';
 
@@ -49,7 +49,7 @@ export function sync(d: Doc, v: View) {
         new THREE.PlaneGeometry(6.4, 8),
         new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }),
       );
-      scene.add(mesh);
+      content.add(mesh);
       pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler() };
       pages.set(p.id, pv);
     }
@@ -80,7 +80,7 @@ export function sync(d: Doc, v: View) {
   const liveBlocks = new Set(visible);
   for (const [id, bv] of blocks) {
     if (liveBlocks.has(id)) continue;
-    scene.remove(bv.obj);
+    content.remove(bv.obj);
     disposeCard(bv.card);
     blocks.delete(id);
   }
@@ -90,7 +90,7 @@ export function sync(d: Doc, v: View) {
 function createBlock(id: string, node: TextNode): BlockView {
   const card = createCard(id);
   card.group.position.copy(spawnPos(node));
-  scene.add(card.group);
+  content.add(card.group);
   const bv: BlockView = { obj: card.group, card, slot: 0, key: '', target: new THREE.Vector3(), animating: true, node };
   blocks.set(id, bv);
   return bv;
@@ -144,7 +144,7 @@ const tethers = new THREE.LineSegments(
   new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25 }),
 );
 tethers.frustumCulled = false;
-scene.add(tethers);
+content.add(tethers);
 
 function rebuildTethers() {
   const pos = new Float32Array(blocks.size * 6);
@@ -164,7 +164,7 @@ function rebuildTethers() {
 }
 
 function disposeMesh(mesh: PlaneMesh) {
-  scene.remove(mesh);
+  content.remove(mesh);
   mesh.geometry.dispose();
   mesh.material.map?.dispose();
   mesh.material.dispose();

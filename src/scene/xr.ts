@@ -1,10 +1,9 @@
 // Entrar em AR (WebXR immersive-ar). A cena desktop está em "unidades de página" (página = 6,4 × 8);
-// em AR 1 unidade = 1 metro, então o conteúdo é reduzido e posto à frente de quem entrou.
+// em AR 1 unidade = 1 metro, então a raiz do conteúdo (`content`) é reduzida e posta à frente de quem entrou.
 // A interface HTML continua visível por cima da câmera via dom-overlay (celular Android/Chrome).
 import * as THREE from 'three';
-import { renderer, scene, setHelpersVisible } from './setup';
-import { hitTargets } from './view';
-import { actions } from '../app';
+import { content, renderer, setHelpersVisible } from './setup';
+import { dragTo, grab, release } from './interaction';
 
 const AR_SCALE = 0.08; // página ≈ 51 × 64 cm
 const AR_OFFSET = new THREE.Vector3(0, -0.15, -1.3); // ~1,3 m à frente, um pouco abaixo dos olhos
@@ -38,31 +37,33 @@ export async function initXR() {
     });
     renderer.xr.setReferenceSpaceType('local');
     await renderer.xr.setSession(session);
-    scene.scale.setScalar(AR_SCALE);
-    scene.position.copy(AR_OFFSET);
+    content.scale.setScalar(AR_SCALE);
+    content.position.copy(AR_OFFSET);
     setHelpersVisible(false);
     document.body.classList.add('xr');
     btn.textContent = 'Sair do AR';
     session.addEventListener('end', () => {
-      scene.scale.setScalar(1);
-      scene.position.set(0, 0, 0);
+      content.scale.setScalar(1);
+      content.position.set(0, 0, 0);
       setHelpersVisible(true);
       document.body.classList.remove('xr');
       btn.textContent = 'Entrar em AR';
     });
   });
 
-  // Toque na cena (fora da interface) = raio a partir da tela: seleciona o bloco atingido, ou limpa.
-  // Qualquer uma das duas fontes de entrada (toque, controle esquerdo/direito, mão).
+  // Controle/mão/toque usam a mesma camada de entrada do mouse: apertar = agarrar (ou limpar a
+  // seleção no vazio), mover = arrastar, soltar = commit. Uma fonte de cada vez.
   const raycaster = new THREE.Raycaster();
+  let held: THREE.XRTargetRaySpace | null = null;
   for (const i of [0, 1]) {
     const controller = renderer.xr.getController(i);
-    controller.addEventListener('select', () => {
+    const ray = () => {
       controller.updateMatrixWorld();
-      raycaster.setFromXRController(controller);
-      const hit = raycaster.intersectObjects(hitTargets(), false)[0];
-      actions.select(hit ? [hit.object.userData.id] : []);
-    });
+      return raycaster.setFromXRController(controller).ray;
+    };
+    controller.addEventListener('selectstart', () => { if (!held) { held = controller; grab(ray()); } });
+    controller.addEventListener('move', () => { if (held === controller) dragTo(ray()); });
+    controller.addEventListener('selectend', () => { if (held === controller) { held = null; release(); } });
   }
   // Toques em botões/painéis do overlay não viram "select" na cena.
   document.body.addEventListener('beforexrselect', (e) => {
