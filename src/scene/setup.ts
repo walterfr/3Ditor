@@ -7,6 +7,15 @@ export const scene = new THREE.Scene();
 export const camera = new THREE.PerspectiveCamera(48, innerWidth / innerHeight, 0.1, 120);
 camera.position.set(0, 1.4, 11.5);
 
+/** Em retrato (celular) abre o FOV vertical para manter a largura visível de uma tela quadrada: a página cabe. */
+function fitCamera() {
+  camera.aspect = innerWidth / innerHeight;
+  const half = THREE.MathUtils.degToRad(24);
+  camera.fov = camera.aspect >= 1 ? 48 : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / camera.aspect));
+  camera.updateProjectionMatrix();
+}
+fitCamera();
+
 export const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
 renderer.setSize(innerWidth, innerHeight);
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
@@ -51,7 +60,6 @@ export function setGridTheme(dark: boolean) {
 }
 
 addEventListener('resize', () => {
-  camera.aspect = innerWidth / innerHeight;
-  camera.updateProjectionMatrix();
+  fitCamera();
   renderer.setSize(innerWidth, innerHeight);
 });
