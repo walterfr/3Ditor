@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { blocks, drag, hitTargets, updateDrop } from './view';
+import { blocks, clearSnap, drag, hitTargets, updateDrop } from './view';
 import { actions, store } from '../app';
 import { syncSliders } from '../ui/hud';
 import { editInline } from '../ui/modal';
@@ -117,6 +117,7 @@ addEventListener('pointerup', () => release());
 export function cancelDrag() {
   for (const [s, start] of starts) blocks.get(s)?.obj.position.copy(start);
   Object.assign(drag, { id: null, ids: new Set(), moved: false, drop: null });
+  clearSnap();
   controls.enabled = true;
 }
 
@@ -124,12 +125,14 @@ export function cancelDrag() {
 export function release(discard = false) {
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
-  const { moved, drop } = drag;
+  const { moved, drop, snap } = drag;
   Object.assign(drag, { id: null, ids: new Set(), moved: false, drop: null });
+  clearSnap();
   controls.enabled = true;
   // Um commit para todos (uma entrada de Undo). Só um clique não desancora.
   if (!moved) return;
-  if (discard) { actions.select(ids); actions.remove(); }
+  if (snap?.hit) actions.snap(ids, snap.id, snap.side); // colidiu com irmã: vence até o gesto de excluir
+  else if (discard) { actions.select(ids); actions.remove(); }
   else if (drop) actions.place(ids, drop);
   else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
 }

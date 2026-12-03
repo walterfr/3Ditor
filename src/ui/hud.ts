@@ -27,6 +27,7 @@ export function initHud() {
   };
   on('btn-prev-page', () => turn(-1));
   on('btn-next-page', () => turn(1));
+  on('btn-reset-page', actions.resetPage);
 
   on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]]));
   on('btn-cam-reset', () => fly(CAMERA.stack));

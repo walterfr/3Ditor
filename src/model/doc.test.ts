@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, resetPage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -27,6 +27,41 @@ describe('árvore sem perdas', () => {
     for (let i = 0; i < 4; i++) for (const id of visibleIds(doc)) if (doc.nodes[id]?.parent) regroup(doc, id);
     expect(visibleIds(doc).every((id) => doc.nodes[id].level === 'paragraph')).toBe(true);
     expect(toMarkdown(doc)).toBe(before);
+  });
+
+  it('restaurar página da demonstração desfaz quebras e só mexe nela', () => {
+    const doc = createDoc();
+    const fresh = toMarkdown(doc);
+    explode(doc);
+    const page2 = JSON.stringify(doc.pages[1]);
+    ok(resetPage(doc, 0));
+    expect(doc.pages[0].children.every((id) => doc.nodes[id].level === 'paragraph' && !doc.nodes[id].children)).toBe(true);
+    expect(JSON.stringify(doc.pages[1])).toBe(page2);
+    for (const i of [1, 2]) ok(resetPage(doc, i));
+    expect(toMarkdown(doc)).toBe(fresh);
+    expect(Object.keys(doc.nodes)).toHaveLength(6); // nós antigos removidos
+    doc.pages[0].title = 'Minha página';
+    expect('error' in resetPage(doc, 0)).toBe(true);
+  });
+
+  it('reencaixe por colisão reagrupa a família na ordem do encaixe', () => {
+    const doc = createDoc([{ title: 'T', paragraphs: ['um dois três.'] }]);
+    const [p] = doc.pages[0].children;
+    split(doc, p, origin);
+    const [um, dois] = doc.nodes[p].children!;
+    ok(snapTo(doc, [dois], um, 'after')); // mesma ordem: texto idêntico
+    expect(fullText(doc, p)).toBe('um dois três.');
+    expect(doc.nodes[p].children).toBeNull();
+
+    split(doc, p, origin);
+    const [a, , c] = doc.nodes[p].children!;
+    ok(snapTo(doc, [c], a, 'before')); // separadores ficam na posição
+    expect(fullText(doc, p)).toBe('três. um dois');
+
+    const doc2 = createDoc([{ title: 'T', paragraphs: ['um dois.', 'três quatro.'] }]);
+    const [p1, p2] = doc2.pages[0].children;
+    split(doc2, p1, origin); split(doc2, p2, origin);
+    expect('error' in snapTo(doc2, [doc2.nodes[p1].children![0]], doc2.nodes[p2].children![0], 'after')).toBe(true);
   });
 
   it('aplicar ordem espacial reordena e mantém separadores na posição', () => {
