@@ -330,10 +330,15 @@ export function belowPage() {
 
 function layoutPages() {
   const count = doc.pages.length;
+  // Pilha: só as páginas no layout contam (as da prateleira/soltas não deixam buraco). A da frente é a ativa.
+  // ponytail: ordem da pilha = ordem do documento; devolver uma página fora de sequência não a põe
+  // exatamente à frente da antiga ativa (precisaria de ordem de pilha própria, separada do texto).
+  const inStack = doc.pages.map((_, i) => i).filter((i) => !doc.pages[i].pose);
+  const front = Math.max(0, inStack.indexOf(view.activePage));
   doc.pages.forEach((p, idx) => {
     const pv = pages.get(p.id)!;
     if (view.layout === 'stack') {
-      const rel = (idx - view.activePage + count) % count;
+      const rel = (inStack.indexOf(idx) - front + inStack.length) % Math.max(1, inStack.length);
       pv.target.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
       pv.targetRot.set(0, 0, 0);
     } else if (view.layout === 'side') {
