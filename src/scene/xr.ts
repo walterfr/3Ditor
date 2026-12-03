@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
 import { dragTo, grab, release } from './interaction';
+import { panelPress, setPanelVisible } from './xr-panel';
 
 const AR_SCALE = 0.08; // página ≈ 51 × 64 cm
 const AR_OFFSET = new THREE.Vector3(0, -0.15, -1.3); // ~1,3 m à frente, um pouco abaixo dos olhos
@@ -40,12 +41,14 @@ export async function initXR() {
     content.scale.setScalar(AR_SCALE);
     content.position.copy(AR_OFFSET);
     setHelpersVisible(false);
+    setPanelVisible(true);
     document.body.classList.add('xr');
     btn.textContent = 'Sair do AR';
     session.addEventListener('end', () => {
       content.scale.setScalar(1);
       content.position.set(0, 0, 0);
       setHelpersVisible(true);
+      setPanelVisible(false);
       document.body.classList.remove('xr');
       btn.textContent = 'Entrar em AR';
     });
@@ -53,6 +56,7 @@ export async function initXR() {
 
   // Controle/mão/toque usam a mesma camada de entrada do mouse: apertar = agarrar (ou limpar a
   // seleção no vazio), mover = arrastar, soltar = commit. Uma fonte de cada vez.
+  // O painel A vem antes: toque nele nunca seleciona, arrasta ou limpa a seleção.
   const raycaster = new THREE.Raycaster();
   let held: THREE.XRTargetRaySpace | null = null;
   for (const i of [0, 1]) {
@@ -61,7 +65,7 @@ export async function initXR() {
       controller.updateMatrixWorld();
       return raycaster.setFromXRController(controller).ray;
     };
-    controller.addEventListener('selectstart', () => { if (!held) { held = controller; grab(ray()); } });
+    controller.addEventListener('selectstart', () => { if (!held && !panelPress(ray())) { held = controller; grab(ray()); } });
     controller.addEventListener('move', () => { if (held === controller) dragTo(ray()); });
     controller.addEventListener('selectend', () => { if (held === controller) { held = null; release(); } });
   }

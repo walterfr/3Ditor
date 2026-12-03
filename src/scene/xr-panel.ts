@@ -1,0 +1,162 @@
+// Painel A: botões essenciais dentro da cena AR (no Quest não há dom-overlay, a barra HTML some).
+// Vive em `scene` (metros), não em `content`; só aparece durante a sessão. Controle aponta + gatilho.
+// Editar usa o teclado do sistema via um textarea invisível (mas focável).
+import * as THREE from 'three';
+import { Text } from 'troika-three-text';
+import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
+import { scene } from './setup';
+import { LEVELS } from '../model/levels';
+import { actions, store } from '../app';
+
+const BTN_W = 0.1;
+const BTN_H = 0.045;
+const GAP = 0.012;
+const COLS = 4;
+const FONT = 0.016; // ~1,6 cm
+const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
+const PANEL_H = 0.05 + 2 * BTN_H + 3 * GAP;
+
+/** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
+const BUTTONS: { label: string; run: () => void; enabled: () => boolean }[] = [
+  { label: 'Quebrar', run: actions.split, enabled: () => { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; } },
+  { label: 'Reagrupar', run: actions.regroup, enabled: () => !!first()?.parent },
+  { label: 'Unir', run: actions.merge, enabled: () => sel().length >= 2 },
+  { label: 'Editar', run: startEdit, enabled: () => sel().length === 1 },
+  { label: 'Excluir', run: actions.remove, enabled: () => sel().length > 0 },
+  { label: 'Desfazer', run: actions.undo, enabled: () => store.canUndo },
+  { label: 'Refazer', run: actions.redo, enabled: () => store.canRedo },
+];
+const sel = () => store.view.selection;
+const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
+
+function roundedRect(w: number, h: number, r: number) {
+  const s = new THREE.Shape();
+  const x = -w / 2;
+  const y = -h / 2;
+  s.moveTo(x + r, y);
+  s.lineTo(x + w - r, y);
+  s.quadraticCurveTo(x + w, y, x + w, y + r);
+  s.lineTo(x + w, y + h - r);
+  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  s.lineTo(x + r, y + h);
+  s.quadraticCurveTo(x, y + h, x, y + h - r);
+  s.lineTo(x, y + r);
+  s.quadraticCurveTo(x, y, x + r, y);
+  return new THREE.ShapeGeometry(s, 4);
+}
+
+function label(text: string, size: number) {
+  const t = new Text();
+  t.font = interMedium;
+  t.text = text;
+  t.fontSize = size;
+  t.anchorX = 'center';
+  t.anchorY = 'middle';
+  t.position.z = 0.002;
+  t.renderOrder = 10; // depois dos cartões transparentes: painel por cima
+  t.sync();
+  return t;
+}
+
+const panel = new THREE.Group();
+panel.visible = false;
+// Abaixo e à esquerda do conteúdo (que fica ~1,3 m à frente), virado para os olhos.
+panel.position.set(-0.5, -0.5, -0.9);
+panel.lookAt(0, 0, 0);
+scene.add(panel);
+panel.add(new THREE.Mesh(roundedRect(PANEL_W, PANEL_H, 0.015), new THREE.MeshBasicMaterial({ color: 0x0f172a })));
+
+const status = label('', FONT * 0.85);
+status.anchorX = 'left';
+status.whiteSpace = 'nowrap';
+status.position.set(-PANEL_W / 2 + GAP, PANEL_H / 2 - 0.025, 0.002);
+panel.add(status);
+
+const btnGeo = roundedRect(BTN_W, BTN_H, 0.01);
+const buttons = BUTTONS.map((def, i) => {
+  const mesh = new THREE.Mesh(btnGeo, new THREE.MeshBasicMaterial());
+  const col = i % COLS;
+  const row = Math.floor(i / COLS);
+  mesh.position.set(-PANEL_W / 2 + GAP + BTN_W / 2 + col * (BTN_W + GAP), PANEL_H / 2 - 0.05 - GAP - BTN_H / 2 - row * (BTN_H + GAP), 0.001);
+  const text = label(def.label, FONT);
+  mesh.add(text);
+  panel.add(mesh);
+  return { def, mesh, text, enabled: false };
+});
+
+/** Ativa/apaga botões e atualiza a linha de status (seleção ou texto em edição). */
+function refresh() {
+  if (!panel.visible) return;
+  for (const b of buttons) {
+    b.enabled = b.def.enabled();
+    b.mesh.material.color.set(b.enabled ? 0x0284c7 : 0x1e293b);
+    b.text.color = b.enabled ? 0xf8fafc : 0x64748b;
+  }
+  const f = first();
+  const s = editing ? `${input.value}|` : f ? f.text.trim() : 'Nada selecionado';
+  // ponytail: corta por caracteres (fonte proporcional); clipRect do troika se precisar de exatidão.
+  status.text = s.length > 48 ? (editing ? `…${s.slice(-47)}` : `${s.slice(0, 47)}…`) : s;
+  status.color = editing ? 0xfde047 : 0xcbd5e1;
+  for (const t of [status, ...buttons.map((b) => b.text)]) t.sync();
+}
+store.subscribe(refresh);
+
+export function setPanelVisible(v: boolean) {
+  panel.visible = v;
+  if (!v && editing) cancelEdit();
+  refresh();
+}
+
+const raycaster = new THREE.Raycaster();
+/** Raio do controle no painel: aperta o botão atingido (se ativo). true = o painel consumiu o toque. */
+export function panelPress(ray: THREE.Ray): boolean {
+  if (!panel.visible) return false;
+  raycaster.ray.copy(ray);
+  const hit = raycaster.intersectObject(panel, true).find((h) => h.object instanceof THREE.Mesh && !(h.object instanceof Text));
+  if (!hit) return false;
+  const b = buttons.find((x) => x.mesh === hit.object);
+  if (b?.enabled) b.def.run();
+  return true;
+}
+
+/** Centro de um botão em coordenadas do mundo (para o autoteste apontar o controle). */
+export function panelButtonPos(name: string) {
+  const b = buttons.find((x) => x.def.label === name)!;
+  return b.mesh.getWorldPosition(new THREE.Vector3());
+}
+export const panelVisible = () => panel.visible;
+
+// Teclado do sistema: textarea fora da tela, mas focável (display:none não recebe foco).
+const input = document.createElement('textarea');
+input.setAttribute('aria-label', 'Editar bloco');
+Object.assign(input.style, { position: 'fixed', left: '-9999px', top: '0', width: '1px', height: '1px', opacity: '0' });
+document.body.appendChild(input);
+let editing = false;
+let original = '';
+
+function startEdit() {
+  const f = first();
+  if (!f) return;
+  original = input.value = f.text;
+  editing = true;
+  input.focus();
+  refresh();
+}
+/** Grava se mudou. Chamado direto (Enter) e no blur: sem foco na janela o blur nem dispara. */
+function commitEdit() {
+  if (!editing) return;
+  editing = false;
+  input.blur();
+  if (input.value !== original) actions.edit(input.value);
+  else refresh();
+}
+function cancelEdit() {
+  input.value = original; // commit vê "sem mudança" e não grava
+  commitEdit();
+}
+input.addEventListener('input', refresh);
+input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
+  else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }
+});
+input.addEventListener('blur', commitEdit);
