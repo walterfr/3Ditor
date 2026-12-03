@@ -113,8 +113,15 @@ function follow(lead: THREE.Vector3) {
 
 addEventListener('pointerup', () => release());
 
-/** Solta: um commit para todos os blocos arrastados. */
-export function release() {
+/** Desiste do arraste em curso: blocos voltam para onde estavam, sem commit. */
+export function cancelDrag() {
+  for (const [s, start] of starts) blocks.get(s)?.obj.position.copy(start);
+  Object.assign(drag, { id: null, ids: new Set(), moved: false, drop: null });
+  controls.enabled = true;
+}
+
+/** Solta: um commit para todos os blocos arrastados (`discard` = excluí-los, também desfazível). */
+export function release(discard = false) {
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
   const { moved, drop } = drag;
@@ -122,7 +129,8 @@ export function release() {
   controls.enabled = true;
   // Um commit para todos (uma entrada de Undo). Só um clique não desancora.
   if (!moved) return;
-  if (drop) actions.place(ids, drop);
+  if (discard) { actions.select(ids); actions.remove(); }
+  else if (drop) actions.place(ids, drop);
   else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
 }
 

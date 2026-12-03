@@ -3,8 +3,27 @@
 // A interface HTML continua visível por cima da câmera via dom-overlay (celular Android/Chrome).
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
-import { dragTo, grab, release } from './interaction';
-import { panelPress, setPanelVisible } from './xr-panel';
+import { cancelDrag, dragTo, grab, release } from './interaction';
+import { belowPage, drag } from './view';
+import { panelPress, setPanelVisible, startEdit, togglePanelMode } from './xr-panel';
+import { actions } from '../app';
+
+const HOLD_MS = 1000; // segurar parado = editar
+const hands: THREE.XRHandSpace[] = [];
+let palmUp = false;
+const palm = new THREE.Vector3();
+
+/** A cada quadro: palma para cima (qualquer mão) alterna painel A ↔ só gestos C. Histerese evita repique. */
+export function xrFrame() {
+  if (!renderer.xr.isPresenting) return;
+  // Pulso no WebXR: −Y sai da palma. Palma para cima = esse eixo apontando para o céu.
+  const up = Math.max(-1, ...hands.map((h) => {
+    const w = h.joints.wrist;
+    return w?.visible ? palm.set(0, -1, 0).applyQuaternion(w.quaternion).y : -1;
+  }));
+  if (!palmUp && up > 0.7) { palmUp = true; togglePanelMode(); }
+  else if (palmUp && up < 0.3) palmUp = false;
+}
 
 const AR_SCALE = 0.08; // página ≈ 51 × 64 cm
 const AR_OFFSET = new THREE.Vector3(0, -0.15, -1.3); // ~1,3 m à frente, um pouco abaixo dos olhos
@@ -33,7 +52,7 @@ export async function initXR() {
     const current = renderer.xr.getSession();
     if (current) return current.end();
     const session = await navigator.xr!.requestSession('immersive-ar', {
-      optionalFeatures: ['dom-overlay'],
+      optionalFeatures: ['dom-overlay', 'hand-tracking'],
       domOverlay: { root: document.body },
     });
     renderer.xr.setReferenceSpaceType('local');
@@ -54,21 +73,49 @@ export async function initXR() {
     });
   });
 
-  // Controle/mão/toque usam a mesma camada de entrada do mouse: apertar = agarrar (ou limpar a
-  // seleção no vazio), mover = arrastar, soltar = commit. Uma fonte de cada vez.
-  // O painel A vem antes: toque nele nunca seleciona, arrasta ou limpa a seleção.
+  // Controle/mão/toque usam a mesma camada de entrada do mouse: apertar (pinça/gatilho) = agarrar ou
+  // limpar a seleção no vazio, mover = arrastar, soltar = commit; pinça dupla = quebrar (em grab).
+  // Gestos (handoff §10): segurar parado ~1 s = editar; soltar abaixo da página = excluir;
+  // as duas mãos pinçando e se aproximando = reagrupar. O painel A vem antes: toque nele não mexe em blocos.
   const raycaster = new THREE.Raycaster();
+  const controllers = [0, 1].map((i) => renderer.xr.getController(i));
+  const gap = () => controllers[0].position.distanceTo(controllers[1].position);
   let held: THREE.XRTargetRaySpace | null = null;
-  for (const i of [0, 1]) {
-    const controller = renderer.xr.getController(i);
+  let pairGap = 0; // > 0: duas mãos pinçando; distância inicial entre elas
+  let pinches = 0;
+  for (const controller of controllers) {
     const ray = () => {
       controller.updateMatrixWorld();
       return raycaster.setFromXRController(controller).ray;
     };
-    controller.addEventListener('selectstart', () => { if (!held && !panelPress(ray())) { held = controller; grab(ray()); } });
+    controller.addEventListener('selectstart', () => {
+      if (held && held !== controller) { cancelDrag(); pairGap = gap(); return; }
+      if (held || panelPress(ray())) return;
+      held = controller;
+      grab(ray());
+      const id = drag.id;
+      const mine = ++pinches;
+      if (id) setTimeout(() => {
+        if (mine !== pinches || held !== controller || drag.id !== id || drag.moved || pairGap) return;
+        cancelDrag();
+        held = null;
+        startEdit();
+      }, HOLD_MS);
+    });
     controller.addEventListener('move', () => { if (held === controller) dragTo(ray()); });
-    controller.addEventListener('selectend', () => { if (held === controller) { held = null; release(); } });
+    controller.addEventListener('selectend', () => {
+      if (pairGap) {
+        const closer = gap() < pairGap * 0.6;
+        pairGap = 0;
+        held = null;
+        if (closer) actions.regroup();
+      } else if (held === controller) {
+        held = null;
+        release(belowPage());
+      }
+    });
   }
+  for (const i of [0, 1]) hands.push(renderer.xr.getHand(i)); // juntas das mãos (palma para cima)
   // Toques em botões/painéis do overlay não viram "select" na cena.
   document.body.addEventListener('beforexrselect', (e) => {
     if (e.target !== document.body && (e.target as HTMLElement).id !== 'canvas-container') e.preventDefault();
