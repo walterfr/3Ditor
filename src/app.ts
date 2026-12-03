@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, place, regroup, remove, setScale, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, moveTo, place, regroup, remove, resetPage, setScale, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -56,6 +56,7 @@ export const actions = {
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.length - 1 });
     return r;
   },
+  resetPage: () => run((d) => resetPage(d, store.view.activePage)),
   moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
   place: (ids: string[], drop: Drop) => {

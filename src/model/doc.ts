@@ -271,6 +271,18 @@ export function addPage(doc: Doc, text: string): Result {
   return { select: [], msg: chunks.length > 1 ? `Texto distribuído em ${chunks.length} páginas.` : 'Nova página criada no espaço.' };
 }
 
+/** Volta uma página da demonstração (reconhecida pelo título) aos parágrafos originais. */
+export function resetPage(doc: Doc, pageIndex: number): Result {
+  const page = doc.pages[pageIndex];
+  const demo = INITIAL_PAGES.find((p) => p.title === page?.title);
+  if (!page || !demo) return { error: 'Esta página não faz parte da demonstração.' };
+  const drop = (id: string) => { doc.nodes[id].children?.forEach(drop); delete doc.nodes[id]; };
+  page.children.forEach(drop);
+  page.children = demo.paragraphs.map((text, i) =>
+    makeNode(doc, { level: 'paragraph', text, pageId: page.id, anchored: true, offset: vec(0, 1.4 - i * 2.5, 0.15) }).id);
+  return { select: [], msg: 'Página restaurada. Ctrl+Z desfaz.' };
+}
+
 // ponytail: altura estimada por contagem de caracteres (~46 por linha no cartão de parágrafo), não pelo
 // texto renderizado. Encher a página depois (encaixes) não repagina; ajustar se precisar.
 const PAGE_LINES = 20;

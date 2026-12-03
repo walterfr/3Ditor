@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, resetPage, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -27,6 +27,21 @@ describe('árvore sem perdas', () => {
     for (let i = 0; i < 4; i++) for (const id of visibleIds(doc)) if (doc.nodes[id]?.parent) regroup(doc, id);
     expect(visibleIds(doc).every((id) => doc.nodes[id].level === 'paragraph')).toBe(true);
     expect(toMarkdown(doc)).toBe(before);
+  });
+
+  it('restaurar página da demonstração desfaz quebras e só mexe nela', () => {
+    const doc = createDoc();
+    const fresh = toMarkdown(doc);
+    explode(doc);
+    const page2 = JSON.stringify(doc.pages[1]);
+    ok(resetPage(doc, 0));
+    expect(doc.pages[0].children.every((id) => doc.nodes[id].level === 'paragraph' && !doc.nodes[id].children)).toBe(true);
+    expect(JSON.stringify(doc.pages[1])).toBe(page2);
+    for (const i of [1, 2]) ok(resetPage(doc, i));
+    expect(toMarkdown(doc)).toBe(fresh);
+    expect(Object.keys(doc.nodes)).toHaveLength(6); // nós antigos removidos
+    doc.pages[0].title = 'Minha página';
+    expect('error' in resetPage(doc, 0)).toBe(true);
   });
 
   it('aplicar ordem espacial reordena e mantém separadores na posição', () => {
