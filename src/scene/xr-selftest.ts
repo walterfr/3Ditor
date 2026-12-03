@@ -126,6 +126,22 @@ export async function runXRSelfTest(remote: Remote) {
     actions.undo();
     actions.undo();
 
+    // Reencaixe: arrasta a 2ª peça para cima da 1ª (colisão) e solta → a família se reagrupa.
+    actions.select([para]);
+    actions.split();
+    await wait(500);
+    const [k1, k2] = store.doc.nodes[para].children!;
+    await aimAt(R, at(k2));
+    await pinch(R, 1);
+    await wait(200);
+    await aimAt(R, at(k1));
+    await wait(300);
+    await pinch(R, 0);
+    await wait(300);
+    check('colidir com peça irmã reagrupa', visibleIds(store.doc).includes(para));
+    actions.undo();
+    actions.undo();
+
     // Mãos: pinça seleciona; palma para cima alterna painel A ↔ só gestos C.
     await step(remote.dispatch('set_input_mode', { mode: 'hand' }));
     await wait(300);

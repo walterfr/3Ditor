@@ -154,6 +154,25 @@ export function regroup(doc: Doc, id: string): Result {
   return { select: [parentId], msg: `Família reagrupada como ${LEVELS[p.level].label}.` };
 }
 
+/**
+ * Reencaixe por colisão: peças irmãs soltas antes/depois de `target` e a família se reagrupa nessa ordem.
+ * Separadores (espaços) ficam na posição, como em applySpatialOrder.
+ */
+export function snapTo(doc: Doc, ids: string[], target: string, side: 'before' | 'after'): Result {
+  const parent = doc.nodes[target]?.parent;
+  if (!parent || !ids.length || ids.includes(target) || ids.some((id) => doc.nodes[id]?.parent !== parent)) {
+    return { error: 'Só peças da mesma família se reencaixam.' };
+  }
+  const sibs = doc.nodes[parent].children!;
+  const seps = sibs.map((s) => trailingWs(fullText(doc, s)));
+  const moving = sibs.filter((s) => ids.includes(s));
+  const rest = sibs.filter((s) => !ids.includes(s));
+  rest.splice(rest.indexOf(target) + (side === 'after' ? 1 : 0), 0, ...moving);
+  sibs.splice(0, sibs.length, ...rest);
+  sibs.forEach((s, i) => setTrailing(doc, s, seps[i]));
+  return regroup(doc, target);
+}
+
 /** Grava a disposição espacial atual como ordem lógica entre os irmãos do nó. */
 export function applySpatialOrder(doc: Doc, id: string, posOf: PosOf): Result {
   const sibs = siblingsOf(doc, id);

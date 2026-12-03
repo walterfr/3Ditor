@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, resetPage, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, resetPage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -42,6 +42,26 @@ describe('árvore sem perdas', () => {
     expect(Object.keys(doc.nodes)).toHaveLength(6); // nós antigos removidos
     doc.pages[0].title = 'Minha página';
     expect('error' in resetPage(doc, 0)).toBe(true);
+  });
+
+  it('reencaixe por colisão reagrupa a família na ordem do encaixe', () => {
+    const doc = createDoc([{ title: 'T', paragraphs: ['um dois três.'] }]);
+    const [p] = doc.pages[0].children;
+    split(doc, p, origin);
+    const [um, dois] = doc.nodes[p].children!;
+    ok(snapTo(doc, [dois], um, 'after')); // mesma ordem: texto idêntico
+    expect(fullText(doc, p)).toBe('um dois três.');
+    expect(doc.nodes[p].children).toBeNull();
+
+    split(doc, p, origin);
+    const [a, , c] = doc.nodes[p].children!;
+    ok(snapTo(doc, [c], a, 'before')); // separadores ficam na posição
+    expect(fullText(doc, p)).toBe('três. um dois');
+
+    const doc2 = createDoc([{ title: 'T', paragraphs: ['um dois.', 'três quatro.'] }]);
+    const [p1, p2] = doc2.pages[0].children;
+    split(doc2, p1, origin); split(doc2, p2, origin);
+    expect('error' in snapTo(doc2, [doc2.nodes[p1].children![0]], doc2.nodes[p2].children![0], 'after')).toBe(true);
   });
 
   it('aplicar ordem espacial reordena e mantém separadores na posição', () => {

@@ -22,7 +22,9 @@ export interface Drop { pageId: string; index: number; ref: string | null; side:
  * Arraste em curso: `id` = bloco agarrado; `ids` = todos que se movem junto (seleção);
  * `moved` = já saiu do lugar (só então sai do fluxo); `drop` = encaixe sob o bloco, se houver.
  */
-export const drag = { id: null as string | null, ids: new Set<string>(), moved: false, drop: null as Drop | null };
+export const drag = { id: null as string | null, ids: new Set<string>(), moved: false, drop: null as Drop | null, snap: null as Snap | null };
+/** Peça irmã sob o bloco arrastado. `hit` = colisão (soltar reagrupa); false = só encostou (só dica). */
+export interface Snap { id: string; side: 'before' | 'after'; hit: boolean }
 /** Posição local (no plano da página) de cada bloco ancorado, calculada pelo fluxo. */
 const flowPos = new Map<string, THREE.Vector3>();
 let flowKey = '';
@@ -203,6 +205,9 @@ export function updateDrop() {
   const lead = drag.id && blocks.get(drag.id);
   if (!lead) return;
   drag.drop = null;
+  drag.snap = findSnap(lead);
+  placeSnapMark();
+  if (drag.snap?.hit) { if (dropKey !== '-') { dropKey = '-'; flowKey = ''; } return; } // colisão vence o encaixe na página
   const order = visibleIds(doc);
   for (const [pageId, pv] of pages) {
     const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
@@ -220,6 +225,59 @@ export function updateDrop() {
   if (key !== dropKey) { dropKey = key; flowKey = ''; }
 }
 let dropKey = '';
+
+// ---------- reencaixe por colisão entre peças irmãs ----------
+
+const HIT_IN = 0.3; // sobreposição (fração do cartão menor) para colidir…
+const HIT_OUT = 0.15; // …e para deixar de colidir com o alvo atual (sem piscar)
+const TOUCH_GAP = 0.15; // bordas a esta distância ou menos = encostou
+
+/** Irmã mais próxima que o bloco arrastado colide ou encosta (todos os arrastados têm de ser irmãos dela). */
+function findSnap(lead: BlockView): Snap | null {
+  const parent = lead.node.parent;
+  if (!parent || [...drag.ids].some((id) => doc.nodes[id]?.parent !== parent)) return null;
+  const a = lead.obj.position;
+  const sa = sizeOf(drag.id!);
+  let best: { id: string; overlap: number; dist: number } | null = null;
+  for (const [id, b] of blocks) {
+    if (drag.ids.has(id) || b.node.parent !== parent) continue;
+    const p = b.obj.position;
+    if (Math.abs(p.z - a.z) > 0.8) continue;
+    const sb = sizeOf(id);
+    const gx = Math.abs(p.x - a.x) - (sa.w + sb.w) / 2; // < 0 = sobrepõe no eixo
+    const gy = Math.abs(p.y - a.y) - (sa.h + sb.h) / 2;
+    if (gx > TOUCH_GAP || gy > TOUCH_GAP) continue;
+    const overlap = (Math.max(0, -gx) * Math.max(0, -gy)) / Math.min(sa.w * sa.h, sb.w * sb.h);
+    const dist = a.distanceTo(p);
+    if (!best || overlap > best.overlap || (overlap === best.overlap && dist < best.dist)) best = { id, overlap, dist };
+  }
+  if (!best) return null;
+  const keep = drag.snap?.hit && drag.snap.id === best.id;
+  const hit = best.overlap >= (keep ? HIT_OUT : HIT_IN);
+  return { id: best.id, side: spatialCompare(a, blocks.get(best.id)!.obj.position) < 0 ? 'before' : 'after', hit };
+}
+
+// Marca do encaixe: barra na borda do alvo, do lado em que a peça entra. Fraca = encostou; forte = colidiu.
+const snapMark = new THREE.Mesh(new THREE.PlaneGeometry(0.08, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false }));
+snapMark.renderOrder = 5;
+snapMark.visible = false;
+content.add(snapMark);
+
+function placeSnapMark() {
+  const t = drag.snap && blocks.get(drag.snap.id);
+  snapMark.visible = !!t;
+  if (!t || !drag.snap) return;
+  const s = sizeOf(drag.snap.id);
+  snapMark.position.copy(t.obj.position).add(new THREE.Vector3((drag.snap.side === 'before' ? -1 : 1) * (s.w / 2 + 0.07), 0, 0.03));
+  snapMark.scale.y = s.h * (drag.snap.hit ? 1.15 : 0.8);
+  snapMark.material.color.set(LEVELS[t.node.level].color);
+  snapMark.material.opacity = drag.snap.hit ? 1 : 0.35;
+}
+/** Some com a marca (arraste acabou ou foi cancelado). */
+export function clearSnap() {
+  drag.snap = null;
+  snapMark.visible = false;
+}
 
 /** Bloco agarrado está abaixo de alguma página (fora dela, na largura dela)? Gesto de excluir em AR. */
 export function belowPage() {
