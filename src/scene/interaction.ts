@@ -92,9 +92,26 @@ export function dragTo(ray: THREE.Ray) {
 
 // ---------- página agarrada pela faixa do título ----------
 // Devagar = leva o texto ancorado junto. Alt (mouse), a outra mão (XR) ou um puxão rápido = a folha sai
-// por baixo e o texto fica no ar. Ao soltar: para a esquerda → prateleira; para a direita → fica onde caiu.
+// por baixo e o texto fica no ar. Ao soltar: no centro (lugar da página da frente) → uma página fora do
+// layout volta para a pilha como ativa, empurrando a da frente para trás; à esquerda → prateleira;
+// à direita → fica onde caiu.
 
-const pageDrag = { id: null as string | null, keepText: true, moved: false, start: new THREE.Vector3() };
+const pageDrag = {
+  id: null as string | null, keepText: true, moved: false, start: new THREE.Vector3(),
+  /** Página da frente (a que recua) e o lugar dela no layout = o "centro". */
+  front: null as string | null, slot: new THREE.Vector3(), pushed: false,
+};
+const PUSH_BACK = 2; // quanto a página da frente recua enquanto outra paira no centro
+const inCenter = (p: THREE.Vector3) => Math.abs(p.x - pageDrag.slot.x) < 2.5 && Math.abs(p.y - pageDrag.slot.y) < 3;
+const isPosed = (id: string) => !!store.doc.pages.find((p) => p.id === id)?.pose;
+/** Página da frente recua (prévia) ou volta ao lugar. */
+function pushFront(on: boolean) {
+  const fv = pageDrag.front && pageView(pageDrag.front);
+  if (!fv || pageDrag.pushed === on) return;
+  pageDrag.pushed = on;
+  fv.target.z = pageDrag.slot.z - (on ? PUSH_BACK : 0);
+  followPage(pageDrag.front!);
+}
 const pageTrail: { p: THREE.Vector3; t: number }[] = [];
 // ponytail: limiar fixo por modo (acima do impacto de blocos); calibrar no Quest.
 const YANK_SPEED = () => (renderer.xr.isPresenting ? 1 : 50); // AR: m/s; tela: unidades/s
@@ -112,8 +129,11 @@ function grabPage(id: string, keepText: boolean) {
   }
   lastPage = { id, t: now };
   const pv = pageView(id)!;
-  Object.assign(pageDrag, { id, keepText, moved: false });
+  Object.assign(pageDrag, { id, keepText, moved: false, pushed: false });
   pageDrag.start.copy(pv.target);
+  const front = store.doc.pages[store.view.activePage]?.id ?? null;
+  pageDrag.front = front && front !== id && !isPosed(front) ? front : null;
+  pageDrag.slot.copy(pageDrag.front ? pageView(pageDrag.front)!.target : pv.target);
   pageTrail.length = 0;
   controls.enabled = false;
   const eye = renderer.xr.isPresenting ? renderer.xr.getCamera() : camera;
@@ -139,6 +159,7 @@ function dragPage(ray: THREE.Ray) {
   const dt = (b.t - a.t) / 1000;
   if (pageDrag.keepText && dt > 0.005 && (b.p.distanceTo(a.p) * content.scale.x) / dt >= YANK_SPEED()) leavePageText();
   if (pageDrag.keepText) followPage(pageDrag.id!);
+  pushFront(isPosed(pageDrag.id!) && inCenter(pv.target));
 }
 
 function releasePage() {
@@ -146,8 +167,14 @@ function releasePage() {
   const pv = pageView(id);
   pageDrag.id = null;
   controls.enabled = true;
+  pushFront(false);
   if (!pv || !pageDrag.moved) return;
   const at = pv.target;
+  if (inCenter(at)) {
+    if (isPosed(id)) return actions.dockPage(id); // volta para a pilha como a da frente
+    pv.target.copy(pageDrag.start); // página do layout solta no próprio lugar: nada muda
+    return followPage(id);
+  }
   // Texto deixado no ar fica onde está indo agora (alvo), não no meio da animação, e um pouco à frente:
   // a página seguinte vem para o mesmo lugar e os textos se sobreporiam.
   const where = (s: string) => { const b = blocks.get(s); return b ? { x: b.target.x, y: b.target.y, z: b.target.z + 0.8 } : posOf(s); };
@@ -188,6 +215,7 @@ addEventListener('pointerup', () => release());
 /** Desiste do arraste em curso: blocos voltam para onde estavam, sem commit. */
 export function cancelDrag() {
   if (pageDrag.id) {
+    pushFront(false);
     pageView(pageDrag.id)?.target.copy(pageDrag.start);
     followPage(pageDrag.id);
     pageDrag.id = null;

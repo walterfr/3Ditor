@@ -147,11 +147,23 @@ export async function runXRSelfTest(remote: Remote) {
     const handle = pageView(front.id)!.mesh.localToWorld(new THREE.Vector3(1.5, 3.75, 0));
     await aimAt(R, handle);
     await pinch(R, 1);
-    for (let i = 1; i <= 4; i++) { await aimAt(R, { x: handle.x + i * 0.05, y: handle.y, z: handle.z }); await wait(150); }
+    for (let i = 1; i <= 6; i++) { await aimAt(R, { x: handle.x + i * 0.06, y: handle.y, z: handle.z }); await wait(150); } // 36 cm: sai do centro
     await pinch(R, 0);
     await wait(300);
     const moved = store.doc.pages.find((p) => p.id === front.id)!;
     check('página arrastada pelo título sai do layout levando o texto', !!moved.pose && moved.children.every((c) => store.doc.nodes[c].anchored));
+    // Trazida de volta ao centro: volta para a pilha como a da frente. Espera a página parar de animar.
+    const pv = pageView(front.id)!;
+    for (let i = 0; i < 50 && pv.mesh.position.distanceTo(pv.target) > 0.05; i++) await wait(100);
+    const back = pv.mesh.localToWorld(new THREE.Vector3(1.5, 3.75, 0));
+    await aimAt(R, back);
+    await pinch(R, 1);
+    for (let i = 1; i <= 4; i++) { await aimAt(R, back.clone().lerp(handle, i / 4)); await wait(150); }
+    await pinch(R, 0);
+    await wait(300);
+    const docked = store.doc.pages.find((p) => p.id === front.id)!; // o store troca o documento a cada commit
+    check('página trazida ao centro volta à pilha como a da frente', !docked.pose && store.doc.pages[store.view.activePage].id === front.id);
+    actions.undo();
     actions.undo();
 
     // Mãos: pinça seleciona; palma para cima alterna painel A ↔ só gestos C.

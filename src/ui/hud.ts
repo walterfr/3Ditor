@@ -21,9 +21,13 @@ export function initHud() {
   for (const mode of ['stack', 'side', 'cascade'] as const) {
     on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode]); });
   }
+  /** ◀ ▶: próxima/anterior página que está na pilha (pula as da prateleira e as soltas). */
   const turn = (d: number) => {
     const n = store.doc.pages.length;
-    store.setView({ activePage: (store.view.activePage + d + n) % n });
+    for (let k = 1; k < n; k++) {
+      const j = (store.view.activePage + d * k + n * k) % n;
+      if (!store.doc.pages[j].pose) return store.setView({ activePage: j });
+    }
   };
   on('btn-prev-page', () => turn(-1));
   on('btn-next-page', () => turn(1));

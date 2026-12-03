@@ -69,6 +69,11 @@ export const actions = {
     }
   },
   restorePage: (id: string) => run((d) => restorePage(d, id)),
+  /** Devolve a página ao layout como a da frente: a que estava à frente fica logo atrás (na pilha). */
+  dockPage: (id: string) => {
+    const r = run((d) => restorePage(d, id));
+    if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
+  },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
   moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
