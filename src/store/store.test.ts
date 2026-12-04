@@ -46,9 +46,13 @@ describe('persistência', () => {
     split(doc, doc.pages[1].children[0], vec());
     doc.pages[0].pose = { shelf: 1 };
     doc.pages[2].pose = { pos: vec(4, 1, -2) };
-    const back = parseSave(serialize(doc, { ...DEFAULT_VIEW, layout: 'side', dark: false }));
+    const back = parseSave(serialize(doc, { ...DEFAULT_VIEW, layout: 'side', dark: false, frame: 'halo' }));
     expect(back.doc).toEqual(doc);
-    expect(back.prefs).toEqual({ layout: 'side', dark: false });
+    expect(back.prefs).toEqual({ layout: 'side', dark: false, frame: 'halo' });
+    // tema desconhecido ou ausente (arquivo antigo) → padrão
+    const old = JSON.parse(serialize(doc, DEFAULT_VIEW));
+    old.prefs = { layout: 'stack', dark: true, frame: 'xyz' };
+    expect(parseSave(JSON.stringify(old)).prefs.frame).toBe('lines');
   });
 
   it('rejeita arquivos inválidos com motivo', () => {

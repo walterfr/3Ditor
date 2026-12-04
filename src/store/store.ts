@@ -1,17 +1,22 @@
 import type { Doc, Result } from '../model/doc';
 
 export type Layout = 'stack' | 'side' | 'cascade';
+/** Tema da moldura dos blocos: A linhas, B halo escuro, C halo colorido, D caixa justa, E bloco antigo. */
+export const FRAME_THEMES = ['lines', 'halo', 'glow', 'box', 'block'] as const;
+export type FrameTheme = (typeof FRAME_THEMES)[number];
+export const FRAME_LABEL: Record<FrameTheme, string> = { lines: 'A · Linhas', halo: 'B · Halo escuro', glow: 'C · Halo colorido', box: 'D · Caixa justa', block: 'E · Bloco (antigo)' };
 
 /** Estado de visualização: fora do histórico de Undo. */
 export interface View {
   layout: Layout;
   activePage: number;
   dark: boolean;
+  frame: FrameTheme;
   depthFocus: boolean;
   selection: string[];
 }
 
-export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, depthFocus: false, selection: [] };
+export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', depthFocus: false, selection: [] };
 const HISTORY_LIMIT = 100;
 
 export type Store = ReturnType<typeof createStore>;

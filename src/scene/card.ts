@@ -8,6 +8,7 @@ import { BatchedText, Text } from 'troika-three-text';
 import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
 import interBold from '@fontsource/inter/files/inter-latin-700-normal.woff?url';
 import { LEVELS, type Level } from '../model/levels';
+import type { FrameTheme } from '../store/store';
 
 /** Medidas em "pixels de cartão", como no protótipo; 125 px = 1 unidade do mundo. */
 const SIZES: Record<Level, { maxW: number; font: number; padX: number; padY: number; line: number; minW: number }> = {
@@ -16,6 +17,14 @@ const SIZES: Record<Level, { maxW: number; font: number; padX: number; padY: num
   word: { maxW: 360, font: 30, padX: 10, padY: 8, line: 38, minW: 60 },
   syllable: { maxW: 220, font: 34, padX: 10, padY: 8, line: 40, minW: 50 },
   letter: { maxW: 120, font: 42, padX: 10, padY: 8, line: 46, minW: 44 },
+};
+/** Tema E (bloco antigo): folgas maiores, cartão opaco inteiro. */
+const BLOCK_PAD: Record<Level, { padX: number; padY: number; minW: number }> = {
+  paragraph: { padX: 28, padY: 22, minW: 140 },
+  sentence: { padX: 24, padY: 18, minW: 140 },
+  word: { padX: 22, padY: 16, minW: 140 },
+  syllable: { padX: 20, padY: 16, minW: 110 },
+  letter: { padX: 18, padY: 16, minW: 84 },
 };
 const U = 1 / 125;
 const TEXT_Z = 0.002;
@@ -34,7 +43,9 @@ export interface Card {
   /** Tamanho atual do cartão em unidades do mundo (0 até o primeiro layout). */
   size: { w: number; h: number };
   /** Parâmetros atuais (o sync do texto é assíncrono e usa sempre os mais recentes). */
-  state: { level: Level; selected: boolean; dark: boolean };
+  state: { level: Level; selected: boolean; dark: boolean; frame: FrameTheme };
+  /** Opacidade do halo do texto (temas B/C) antes do esmaecimento. */
+  halo: number;
 }
 
 export function createCard(id: string): Card {
@@ -56,14 +67,14 @@ export function createCard(id: string): Card {
   group.add(chrome);
   const slot = takeSlot();
   frames.setVisibleAt(slot, false); // até o primeiro layout
-  const card: Card = { group, chrome, label, body, slot, opacity: 1, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true } };
+  const card: Card = { group, chrome, label, body, slot, opacity: 1, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true, frame: 'lines' }, halo: 0 };
   setCardOpacity(card, 1);
   return card;
 }
 
-export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean) {
-  card.state = { level, selected, dark };
-  const s = SIZES[level];
+export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean, frame: FrameTheme) {
+  card.state = { level, selected, dark, frame };
+  const s = { ...SIZES[level], ...(frame === 'block' ? BLOCK_PAD[level] : {}) };
   const cfg = LEVELS[level];
   const inline = level === 'word' || level === 'syllable' || level === 'letter';
 
@@ -82,6 +93,13 @@ export function updateCard(card: Card, text: string, level: Level, selected: boo
   body.whiteSpace = inline ? 'nowrap' : 'normal';
   body.overflowWrap = 'break-word';
   body.maxWidth = inline ? Infinity : (s.maxW - s.padX * 2) * U;
+  // Temas B/C: sem caixa, halo borrado em volta das letras (escuro ou na cor do nível).
+  const halo = frame === 'halo' || frame === 'glow';
+  body.outlineWidth = halo ? '6%' : 0;
+  body.outlineBlur = halo ? '30%' : 0;
+  body.outlineColor = selected || frame === 'glow' ? cfg.color : dark ? '#020617' : '#ffffff';
+  card.halo = !halo ? 0 : selected ? 0.9 : frame === 'glow' ? 0.4 : 0.85;
+  body.outlineOpacity = card.halo * card.opacity;
 
   label.sync();
   // Só cor/seleção mudou → o troika não refaz layout e o callback do sync não dispara.
@@ -97,22 +115,24 @@ function layout(card: Card) {
   const info = card.body.textRenderInfo;
   if (!info || card.slot < 0) return; // o sync pode terminar depois do dispose
   const st = card.state; // sempre os parâmetros mais recentes (o sync é assíncrono)
-  const sz = SIZES[st.level];
+  const block = st.frame === 'block';
+  const sz = { ...SIZES[st.level], ...(block ? BLOCK_PAD[st.level] : {}) };
   const inline = st.level === 'word' || st.level === 'syllable' || st.level === 'letter';
   const [x0, y0, x1, y1] = info.blockBounds;
-  const badge = inline ? 0 : 18;
+  const badge = block ? (inline ? 16 : 24) : inline ? 0 : 18;
   const w = Math.max(sz.minW, Math.min(sz.maxW, Math.ceil((x1 - x0) / U + sz.padX * 2 + 12)));
   const h = Math.ceil(Math.max(y1 - y0, sz.line * U) / U + sz.padY * 2 + badge);
 
   if (card.size.w !== w * U || card.size.h !== h * U) { card.size = { w: w * U, h: h * U }; cardLayoutVersion++; }
-  card.label.position.set((-w / 2 + sz.padX) * U, (h / 2 - sz.padY - 6) * U, TEXT_Z);
+  const dot = block || st.frame === 'halo' ? 11 : 0; // espaço do ponto colorido antes do rótulo
+  card.label.position.set((-w / 2 + sz.padX + dot) * U, (h / 2 - sz.padY - (block ? 2 : 6)) * U, TEXT_Z);
   card.body.position.set(inline ? 0 : (-w / 2 + sz.padX) * U, (h / 2 - sz.padY - badge) * U, TEXT_Z);
-  // Alvo de clique = cartão inteiro; o que se vê é só a sombra das linhas.
+  // Alvo de clique = cartão inteiro, qualquer que seja o tema.
   card.chrome.geometry.dispose();
   card.chrome.geometry = new THREE.ShapeGeometry(rect(w, h, 0, 8)).scale(U, U, 1);
-  const shadow = chromeGeometry(lineBoxes(card.body), st.level, st.selected, st.dark);
-  frames.setGeometryAt(card.slot, shadow);
-  shadow.dispose();
+  const g = frameGeometry(st.frame, w, h, lineBoxes(card.body), st.level, st.selected, st.dark, inline);
+  frames.setGeometryAt(card.slot, g);
+  g.dispose();
   frames.setVisibleAt(card.slot, true);
 }
 
@@ -122,6 +142,7 @@ export function setCardOpacity(card: Card, opacity: number) {
   frames.setColorAt(card.slot, tint.set(1, 1, 1, opacity));
   card.label.fillOpacity = opacity;
   card.body.fillOpacity = opacity;
+  card.body.outlineOpacity = card.halo * opacity;
 }
 
 /** Copia a pose do grupo para a moldura e os textos no lote. Chamar a cada quadro, antes de desenhar. */
@@ -189,7 +210,7 @@ const MAX_LINES = 12;
 
 /** Caixas das linhas do texto (px de cartão, origem no centro do cartão), pelos carets do troika. */
 function lineBoxes(body: Text): Box[] {
-  const caret = (body.textRenderInfo as { caretPositions?: Float32Array } | undefined)?.caretPositions;
+  const caret = body.textRenderInfo?.caretPositions;
   const text = body.text as string;
   if (!caret) return [];
   const lines = new Map<number, Box>();
@@ -212,28 +233,71 @@ function lineBoxes(body: Text): Box[] {
   return boxes;
 }
 
-/** Sombra justa em cada linha + sublinhado na cor do nível (mais forte e tingido quando selecionado). */
-function chromeGeometry(lines: Box[], level: Level, selected: boolean, dark: boolean) {
+const rgbaOf = (hex: string, a: number) => hex.replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, ${a})`);
+const box = (l: number, t: number, w: number, h: number, r: number) => roundedRect(new THREE.Shape(), l, t, w, h, r);
+const disc = (x: number, y: number, r: number) => new THREE.Shape().absarc(x, y, r, 0, Math.PI * 2, false);
+
+/** Geometria visível da moldura, por tema (cores por vértice, px de cartão → unidades). */
+function frameGeometry(frame: FrameTheme, w: number, h: number, lines: Box[], level: Level, selected: boolean, dark: boolean, inline: boolean) {
   const cfg = LEVELS[level];
-  const PAD_X = 6;
-  const PAD_Y = 3;
-  const line = selected ? 3.5 : 1.6;
+  const s = { ...SIZES[level], ...(frame === 'block' ? BLOCK_PAD[level] : {}) };
+  const bg = dark ? cfg.bgDark : cfg.bgLight;
   // Ordem importa: peças posteriores desenham por cima (mesma profundidade, depthFunc <=).
   const parts: THREE.BufferGeometry[] = [];
-  lines.forEach((k, i) => {
-    // Linhas vizinhas se encontram no meio do vão: a sombra não escurece em dobro onde se tocam.
-    const top = i ? (lines[i - 1].b + k.t) / 2 : k.t + PAD_Y;
-    const bottom = i < lines.length - 1 ? (k.b + lines[i + 1].t) / 2 : k.b - PAD_Y;
-    const box = (l: number, t: number, w: number, h: number, r: number) => roundedRect(new THREE.Shape(), l, t, w, h, r);
-    const w = k.r - k.l + PAD_X * 2;
-    parts.push(painted(box(k.l - PAD_X, top, w, top - bottom, 7), dark ? cfg.bgDark : cfg.bgLight));
-    if (selected) parts.push(painted(box(k.l - PAD_X, top, w, top - bottom, 7), cfg.color.replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, 0.22)`)));
-    parts.push(painted(box(k.l - PAD_X + 4, k.b + line / 2 - 1, w - 8, line, line / 2), cfg.color));
-  });
-  if (!parts.length) return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)).setAttribute('color', new THREE.Float32BufferAttribute([], 4));
+  const add = (shape: THREE.Shape, css: string) => parts.push(painted(shape, css));
+
+  if (frame === 'lines') {
+    // A: sombra justa em cada linha + sublinhado na cor do nível.
+    const PAD_X = 6;
+    const PAD_Y = 3;
+    const line = selected ? 3.5 : 1.6;
+    lines.forEach((k, i) => {
+      // Linhas vizinhas se encontram no meio do vão: a sombra não escurece em dobro onde se tocam.
+      const top = i ? (lines[i - 1].b + k.t) / 2 : k.t + PAD_Y;
+      const bottom = i < lines.length - 1 ? (k.b + lines[i + 1].t) / 2 : k.b - PAD_Y;
+      const bw = k.r - k.l + PAD_X * 2;
+      add(box(k.l - PAD_X, top, bw, top - bottom, 7), bg);
+      if (selected) add(box(k.l - PAD_X, top, bw, top - bottom, 7), rgbaOf(cfg.color, 0.22));
+      add(box(k.l - PAD_X + 4, k.b + line / 2 - 1, bw - 8, line, line / 2), cfg.color);
+    });
+  } else if (frame === 'halo') {
+    // B: só o ponto do nível (o halo é o contorno borrado do texto).
+    const k = lines[0];
+    if (k && inline) add(disc(k.l - 9, (k.t + k.b) / 2, 3.5), cfg.color);
+    else if (k) add(disc(-w / 2 + s.padX + 3, h / 2 - s.padY - 6, 3.5), cfg.color);
+  } else if (frame === 'box' && lines.length) {
+    // D: um retângulo justo no texto, translúcido, filete à esquerda e sombra projetada.
+    const l = Math.min(...lines.map((k) => k.l)) - 10;
+    const r = Math.max(...lines.map((k) => k.r)) + 10;
+    const t = lines[0].t + 6;
+    const b = lines.at(-1)!.b - 6;
+    add(box(l + 3, t - 6, r - l, t - b, 8), 'rgba(0, 0, 0, 0.35)');
+    add(box(l, t, r - l, t - b, 8), selected ? rgbaOf(cfg.color, 0.3) : dark ? 'rgba(15, 23, 42, 0.6)' : 'rgba(255, 255, 255, 0.7)');
+    add(box(l, t, 3, t - b, 1.5), cfg.color);
+    if (selected) add(ring(l - 2.5, t + 2.5, r - l + 5, t - b + 5, 1.5, 10), 'rgba(255, 255, 255, 0.9)');
+  } else if (frame === 'block') {
+    // E: cartão opaco inteiro com borda colorida (o visual antigo).
+    add(rect(w, h, 4, 18), bg);
+    add(ring(-w / 2 + 4, h / 2 - 4, w - 8, h - 8, selected ? 4.5 : 2.2, 18), selected ? '#ffffff' : cfg.color);
+    if (selected) add(ring(-w / 2 + 8.5, h / 2 - 8.5, w - 17, h - 17, 2, 14), cfg.color);
+    add(disc(-w / 2 + s.padX, h / 2 - s.padY - 2, 4.5), cfg.color);
+  }
+  // C (glow): nada além do halo colorido do texto.
+  if (!parts.length) { // vazia, mas com os mesmos atributos das outras (exigência do BatchedMesh)
+    const g = new THREE.BufferGeometry().setIndex([]);
+    for (const [k, n] of [['position', 3], ['normal', 3], ['uv', 2], ['color', 4]] as const) g.setAttribute(k, new THREE.Float32BufferAttribute([], n));
+    return g;
+  }
   const merged = mergeGeometries(parts)!;
   parts.forEach((p) => p.dispose());
   return merged.scale(U, U, 1);
+}
+
+/** Anel de espessura `th` dentro do retângulo arredondado (left, top, w, h). */
+function ring(left: number, top: number, w: number, h: number, th: number, r: number) {
+  const shape = box(left, top, w, h, r);
+  shape.holes.push(roundedRect(new THREE.Path(), left + th, top - th, w - th * 2, h - th * 2, Math.max(r - th, 1)));
+  return shape;
 }
 
 // ---------- lotes (1 draw call para todas as molduras, 1 para todos os textos) ----------
@@ -245,10 +309,12 @@ function chromeGeometry(lines: Box[], level: Level, selected: boolean, dark: boo
 // profundidade, então o texto atrás delas continua aparecendo.
 const FRAME_MATERIAL = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 const FRAME_DEPTH = new THREE.MeshBasicMaterial({ vertexColors: true, colorWrite: false, alphaTest: 0.5, side: THREE.DoubleSide });
-// Reserva fixa por cartão: a sombra do pior caso (MAX_LINES linhas, selecionada); menos linhas cabem nela.
-const SAMPLE = chromeGeometry(Array.from({ length: MAX_LINES }, (_, i) => ({ l: -300, r: 300, b: -i * 40 - 30, t: -i * 40 })), 'paragraph', true, true);
-const VERTS = SAMPLE.attributes.position.count;
-const INDICES = SAMPLE.index!.count;
+// Reserva fixa por cartão: o pior caso entre os temas (MAX_LINES linhas, selecionado); o resto cabe nela.
+const SAMPLES = (['lines', 'box', 'block'] as const).map((f) =>
+  frameGeometry(f, 600, 500, Array.from({ length: MAX_LINES }, (_, i) => ({ l: -300, r: 300, b: -i * 40 - 30, t: -i * 40 })), 'paragraph', true, true, false));
+const SAMPLE = SAMPLES[0];
+const VERTS = Math.max(...SAMPLES.map((g) => g.attributes.position.count));
+const INDICES = Math.max(...SAMPLES.map((g) => g.index!.count));
 let capacity = 64;
 let used = 0;
 const freeSlots: number[] = [];
@@ -278,5 +344,5 @@ function takeSlot(): number {
     frames.setGeometrySize(capacity * VERTS, capacity * INDICES);
   }
   used++;
-  return frames.addInstance(frames.addGeometry(SAMPLE));
+  return frames.addInstance(frames.addGeometry(SAMPLE, VERTS, INDICES));
 }

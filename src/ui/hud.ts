@@ -1,7 +1,7 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS } from '../model/levels';
 import { siblingsOf, type Doc } from '../model/doc';
-import type { Layout, View } from '../store/store';
+import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
 import { blocks, drag, flyTo, preview } from '../scene/view';
@@ -43,6 +43,9 @@ export function initHud() {
   });
   on('btn-depth-focus', () => store.setView({ depthFocus: !store.view.depthFocus }));
   on('btn-theme-toggle', () => store.setView({ dark: !store.view.dark }));
+  const frameSel = $<HTMLSelectElement>('sel-frame');
+  frameSel.append(...FRAME_THEMES.map((f) => new Option(FRAME_LABEL[f], f)));
+  on('sel-frame', () => store.setView({ frame: frameSel.value as FrameTheme }), 'change');
 
   on('btn-undo', actions.undo);
   on('btn-redo', actions.redo);
@@ -118,6 +121,7 @@ export function renderHud(doc: Doc, view: View) {
   document.body.classList.toggle('theme-dark', view.dark);
   document.body.classList.toggle('theme-ar', !view.dark);
   $('btn-theme-toggle').textContent = view.dark ? 'AR Claro' : 'Espaço Escuro';
+  $<HTMLSelectElement>('sel-frame').value = view.frame;
   $('btn-undo').disabled = !store.canUndo;
   $('btn-redo').disabled = !store.canRedo;
 

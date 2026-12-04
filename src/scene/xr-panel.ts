@@ -7,6 +7,7 @@ import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url
 import { scene } from './setup';
 import { LEVELS } from '../model/levels';
 import { actions, store } from '../app';
+import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
 
 const BTN_W = 0.1;
 const BTN_H = 0.045;
@@ -14,10 +15,9 @@ const GAP = 0.012;
 const COLS = 4;
 const FONT = 0.016; // ~1,6 cm
 const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
-const PANEL_H = 0.05 + 2 * BTN_H + 3 * GAP;
 
 /** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
-const BUTTONS: { label: string; run: () => void; enabled: () => boolean }[] = [
+const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: () => string }[] = [
   { label: 'Quebrar', run: actions.split, enabled: () => { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; } },
   { label: 'Reagrupar', run: actions.regroup, enabled: () => !!first()?.parent },
   { label: 'Unir', run: actions.merge, enabled: () => sel().length >= 2 },
@@ -26,7 +26,15 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean }[] = [
   { label: 'Desfazer', run: actions.undo, enabled: () => store.canUndo },
   { label: 'Refazer', run: actions.redo, enabled: () => store.canRedo },
   { label: 'Novo', run: () => startEdit(true), enabled: () => true },
+  {
+    label: 'Moldura',
+    run: () => store.setView({ frame: FRAME_THEMES[(FRAME_THEMES.indexOf(store.view.frame) + 1) % FRAME_THEMES.length] }),
+    enabled: () => true,
+    text: () => `Moldura ${FRAME_LABEL[store.view.frame][0]}`,
+  },
 ];
+const ROWS = Math.ceil(BUTTONS.length / COLS);
+const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
 const sel = () => store.view.selection;
 const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
 
@@ -92,6 +100,7 @@ function refresh() {
     b.enabled = b.def.enabled();
     b.mesh.material.color.set(b.enabled ? 0x0284c7 : 0x1e293b);
     b.text.color = b.enabled ? 0xf8fafc : 0x64748b;
+    if (b.def.text) { b.text.text = b.def.text(); b.text.sync(); }
   }
   const f = first();
   const s = editing ? `${input.value}|` : f ? f.text.trim() : 'Nada selecionado';

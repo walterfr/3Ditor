@@ -5,6 +5,8 @@ declare module 'troika-three-text' {
   export interface TextRenderInfo {
     /** [minX, minY, maxX, maxY] no plano local do texto. */
     blockBounds: [number, number, number, number];
+    /** Por caractere: [xInício, xFim, yBase, yTopo]. */
+    caretPositions?: Float32Array;
   }
 
   export class Text extends Mesh<BufferGeometry, Material> {
@@ -13,6 +15,10 @@ declare module 'troika-three-text' {
     fontSize: number;
     color: string | number;
     fillOpacity: number;
+    outlineWidth: number | string;
+    outlineBlur: number | string;
+    outlineColor: string | number;
+    outlineOpacity: number;
     anchorX: number | 'left' | 'center' | 'right';
     anchorY: number | 'top' | 'middle' | 'bottom';
     textAlign: 'left' | 'right' | 'center' | 'justify';

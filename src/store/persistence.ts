@@ -1,14 +1,14 @@
 import { LEVELS, type Level } from '../model/levels';
 import type { Doc, TextNode, Vec3 } from '../model/doc';
-import type { Layout, Store, View } from './store';
+import { FRAME_THEMES, type Layout, type Store, type View } from './store';
 
 const KEY = '3ditor:doc';
 const VERSION = 1;
 
-export interface SaveFile { version: number; doc: Doc; prefs: Pick<View, 'layout' | 'dark'> }
+export interface SaveFile { version: number; doc: Doc; prefs: Pick<View, 'layout' | 'dark' | 'frame'> }
 
 export function serialize(doc: Doc, view: View): string {
-  const file: SaveFile = { version: VERSION, doc, prefs: { layout: view.layout, dark: view.dark } };
+  const file: SaveFile = { version: VERSION, doc, prefs: { layout: view.layout, dark: view.dark, frame: view.frame } };
   return JSON.stringify(file);
 }
 
@@ -48,9 +48,10 @@ export function parseSave(json: string): SaveFile {
   }
   if (seen.size !== Object.keys(doc.nodes).length) fail('há nós soltos fora da árvore');
 
-  const prefs = f.prefs ?? { layout: 'stack', dark: true };
-  const layout: Layout = (['stack', 'side', 'cascade'] as const).includes(prefs.layout) ? prefs.layout : 'stack';
-  return { version: VERSION, doc, prefs: { layout, dark: prefs.dark !== false } };
+  const prefs: Partial<SaveFile['prefs']> = f.prefs ?? {};
+  const layout: Layout = (['stack', 'side', 'cascade'] as const).includes(prefs.layout!) ? prefs.layout! : 'stack';
+  const frame = FRAME_THEMES.includes(prefs.frame!) ? prefs.frame! : 'lines';
+  return { version: VERSION, doc, prefs: { layout, dark: prefs.dark !== false, frame } };
 }
 
 export function loadLocal(): SaveFile | null {
