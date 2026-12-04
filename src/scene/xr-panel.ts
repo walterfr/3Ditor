@@ -32,6 +32,7 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: 
     enabled: () => true,
     text: () => `Moldura ${FRAME_LABEL[store.view.frame][0]}`,
   },
+  { label: 'Rótulos', run: () => store.setView({ labels: !store.view.labels }), enabled: () => true, text: () => `Rótulos ${store.view.labels ? 'On' : 'Off'}` },
 ];
 const ROWS = Math.ceil(BUTTONS.length / COLS);
 const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
