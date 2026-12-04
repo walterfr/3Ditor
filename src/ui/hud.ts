@@ -5,6 +5,7 @@ import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } fr
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
 import { blocks, drag, flyTo, planeZ, preview } from '../scene/view';
+import { importPdf } from './pdf';
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
 const on = (id: string, fn: (e: Event) => void, ev = 'click') => $(id).addEventListener(ev, fn);
@@ -29,7 +30,7 @@ const decode = (buf: ArrayBuffer) => {
   try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); }
 };
 
-/** .json abre o projeto (substitui); .txt/.md entram como páginas novas no fim. */
+/** .json abre o projeto (substitui); .txt/.md/.pdf entram como páginas novas no fim. */
 async function openFile(file: File) {
   if (/\.json$/i.test(file.name)) {
     try {
@@ -42,8 +43,10 @@ async function openFile(file: File) {
     }
   } else if (/\.(txt|text|md|markdown)$/i.test(file.name) || file.type.startsWith('text/')) {
     actions.importText(decode(await file.arrayBuffer()), file.name);
+  } else if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
+    await importPdf(file);
   } else {
-    toast(`"${file.name}": formato não suportado (use .txt, .md ou .json).`);
+    toast(`"${file.name}": formato não suportado (use .txt, .md, .pdf ou .json).`);
   }
 }
 

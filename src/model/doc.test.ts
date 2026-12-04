@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, importText, parseText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, importText, joinLines, parseText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -181,5 +181,10 @@ describe('importar texto', () => {
     const n = doc.pages.length;
     expect(importText(doc, '  \n# \n---\n', 'vazio.md')).toEqual({ error: '"vazio.md" não tem texto para importar.' });
     expect(doc.pages.length).toBe(n);
+  });
+
+  it('texto de PDF/OCR: junta hífen de fim de linha; linhas do bloco viram um parágrafo', () => {
+    expect(joinLines('Capítulo 1\n\nO trem saiu ce-\ndo. Ninguém na pla- \n  taforma acenou.\r\n \r\nAção — Brasil-\nÁfrica e anos 1990-\n2000.\n\n\n'))
+      .toEqual(['Capítulo 1', 'O trem saiu cedo. Ninguém na plataforma acenou.', 'Ação — Brasil-África e anos 1990-2000.']);
   });
 });
