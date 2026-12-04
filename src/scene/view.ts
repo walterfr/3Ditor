@@ -330,15 +330,15 @@ export function clearSnap() {
   if (!flash) snapMark.visible = false;
 }
 
-/** Bloco agarrado está abaixo de alguma página (fora dela, na largura dela)? Gesto de excluir em AR. */
-export function belowPage() {
+/** Página sob cuja base está o bloco agarrado (fora dela, na largura dela) = lixeira do AR; senão null. */
+export function belowPage(): PageView | null {
   const lead = drag.id && blocks.get(drag.id);
-  if (!lead) return false;
+  if (!lead) return null;
   for (const pv of pages.values()) {
     const local = lead.obj.position.clone().sub(pv.target).applyEuler(new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z)).divideScalar(pv.scale);
-    if (Math.abs(local.x) < 3.6 && local.y < -4.6 && local.y > -14 && Math.abs(local.z) < 1.2) return true;
+    if (Math.abs(local.x) < 3.6 && local.y < -4.6 && local.y > -14 && Math.abs(local.z) < 1.2) return pv;
   }
-  return false;
+  return null;
 }
 
 function layoutPages() {
