@@ -12,11 +12,13 @@ export interface View {
   activePage: number;
   dark: boolean;
   frame: FrameTheme;
+  /** Nome do nível (PARÁGRAFO, PERÍODO) no alto do cartão. */
+  labels: boolean;
   depthFocus: boolean;
   selection: string[];
 }
 
-export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', depthFocus: false, selection: [] };
+export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', labels: true, depthFocus: false, selection: [] };
 const HISTORY_LIMIT = 100;
 
 export type Store = ReturnType<typeof createStore>;
