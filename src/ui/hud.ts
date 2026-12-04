@@ -24,6 +24,29 @@ const sizeForZ = (id: string, z: number) => D / (D - (z - planeZ(id)));
 const fly = ([p, l]: [[number, number, number], [number, number, number]]) =>
   flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] });
 
+/** UTF-8; se não for UTF-8 válido, o arquivo veio de um editor antigo do Windows (acentos em windows-1252). */
+const decode = (buf: ArrayBuffer) => {
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch { return new TextDecoder('windows-1252').decode(buf); }
+};
+
+/** .json abre o projeto (substitui); .txt/.md entram como páginas novas no fim. */
+async function openFile(file: File) {
+  if (/\.json$/i.test(file.name)) {
+    try {
+      const { doc, prefs } = parseSave(await file.text());
+      store.replace(doc);
+      store.setView({ ...prefs, activePage: 0 });
+      toast(`Projeto "${file.name}" aberto. Ctrl+Z desfaz.`);
+    } catch (err) {
+      toast((err as Error).message);
+    }
+  } else if (/\.(txt|text|md|markdown)$/i.test(file.name) || file.type.startsWith('text/')) {
+    actions.importText(decode(await file.arrayBuffer()), file.name);
+  } else {
+    toast(`"${file.name}": formato não suportado (use .txt, .md ou .json).`);
+  }
+}
+
 export function initHud() {
   for (const mode of ['stack', 'side', 'cascade'] as const) {
     on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode]); });
@@ -62,20 +85,33 @@ export function initHud() {
     toast('Projeto baixado como .json.');
   });
   on('btn-import-json', () => $('input-import-json').click());
-  on('input-import-json', async (e) => {
+  on('input-import-json', (e) => {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     input.value = '';
-    if (!file) return;
-    try {
-      const { doc, prefs } = parseSave(await file.text());
-      store.replace(doc);
-      store.setView({ ...prefs, activePage: 0 });
-      toast(`Projeto "${file.name}" aberto. Ctrl+Z desfaz.`);
-    } catch (err) {
-      toast((err as Error).message);
-    }
+    if (file) openFile(file);
   }, 'change');
+
+  // Arrastar um arquivo para a janela ou colar texto (fora de um campo) também importa.
+  const overlay = $<HTMLDivElement>('drop-overlay');
+  const showDrop = (on: boolean) => (overlay.style.display = on ? 'flex' : 'none');
+  addEventListener('dragover', (e) => { if (e.dataTransfer?.types.includes('Files')) { e.preventDefault(); showDrop(true); } });
+  addEventListener('dragleave', (e) => { if (!e.relatedTarget) showDrop(false); });
+  addEventListener('drop', (e) => {
+    e.preventDefault();
+    showDrop(false);
+    const file = e.dataTransfer?.files[0];
+    if (file) openFile(file);
+  });
+  addEventListener('paste', (e) => {
+    if ((e.target as HTMLElement).closest?.('input, textarea, [contenteditable]')) return;
+    const file = e.clipboardData?.files[0];
+    const text = e.clipboardData?.getData('text/plain');
+    if (file) openFile(file);
+    else if (text?.trim()) actions.importText(text, 'Texto colado');
+    else return;
+    e.preventDefault();
+  });
 
   // Inspetor: 'input' = prévia no mesh; 'change' = commit
   for (const axis of ['x', 'y', 'z'] as const) {

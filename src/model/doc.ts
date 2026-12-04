@@ -315,6 +315,54 @@ export function addPage(doc: Doc, text: string): Result {
   return { select: [], msg: chunks.length > 1 ? `Texto distribuído em ${chunks.length} páginas.` : 'Nova página criada no espaço.' };
 }
 
+// ---------- importar texto (.txt / .md) ----------
+
+/** Tira a marcação do Markdown de uma linha (o texto fica). Vale também para .txt. */
+const plainLine = (l: string) => l
+  .replace(/^\s*>\s?/, '') // citação
+  .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '') // item de lista
+  .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1') // [texto](link), ![alt](imagem)
+  .replace(/(\*\*|__)(.+?)\1/g, '$2') // **negrito**
+  .replace(/(^|[^\w*])[*_](?=\S)(.+?)(?<=\S)[*_](?![\w*])/g, '$1$2') // *itálico* (não mexe em snake_case)
+  .replace(/`([^`]*)`/g, '$1');
+
+/**
+ * Seções do texto: `#` (qualquer nível) abre seção com aquele título; `---`, `***` ou quebra de página
+ * (\f) abrem seção sem título. Linha em branco separa parágrafos; quebra simples vira espaço.
+ */
+export function parseText(text: string): { title: string | null; paras: string[] }[] {
+  const sections: { title: string | null; lines: string[] }[] = [{ title: null, lines: [] }];
+  for (const line of text.replace(/\r\n?/g, '\n').replace(/\f/g, '\n***\n').split('\n')) {
+    const h = line.match(/^\s{0,3}#{1,6}\s+(.*?)[\s#]*$/);
+    if (h || /^\s{0,3}([-*_])(\s*\1){2,}\s*$/.test(line)) sections.push({ title: h ? plainLine(h[1]).trim() : null, lines: [] });
+    else sections.at(-1)!.lines.push(plainLine(line));
+  }
+  return sections
+    .map((s) => ({ title: s.title, paras: s.lines.join('\n').split(/\n\s*\n/).map((p) => p.replace(/\s+/g, ' ').trim()).filter(Boolean) }))
+    .filter((s) => s.paras.length);
+}
+
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Acrescenta o texto como páginas novas no fim (títulos das seções; página cheia continua em "Título (2)"). */
+export function importText(doc: Doc, text: string, name: string): Result {
+  const sections = parseText(text);
+  if (!sections.length) return { error: `"${name}" não tem texto para importar.` };
+  const base = name.replace(/\.[^.]+$/, '') || 'Texto importado';
+  let part = 0;
+  let pages = 0;
+  let paras = 0;
+  for (const s of sections) {
+    paginate(s.paras).forEach((chunk, i) => {
+      const title = s.title ? (i ? `${s.title} (${i + 1})` : s.title) : `${base} — parte ${++part}`;
+      addPageTo(doc, title, chunk, 1.6, 2.2);
+      pages++;
+      paras += chunk.length;
+    });
+  }
+  return { select: [], msg: `"${name}": ${plural(pages, 'página', 'páginas')}, ${plural(paras, 'parágrafo', 'parágrafos')} importados. Ctrl+Z desfaz.` };
+}
+
 /** Volta uma página da demonstração (reconhecida pelo título) aos parágrafos originais. */
 export function resetPage(doc: Doc, pageIndex: number): Result {
   const page = doc.pages[pageIndex];

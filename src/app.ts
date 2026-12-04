@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -55,6 +55,12 @@ export const actions = {
     const r = run((d) => addPage(d, text));
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.length - 1 });
     return r;
+  },
+  /** Texto (.txt/.md/colado) vira páginas novas no fim; a primeira delas passa a ser a da frente. */
+  importText: (text: string, name: string) => {
+    const first = store.doc.pages.length;
+    const r = run((d) => importText(d, text, name));
+    if (!('error' in r)) store.setView({ activePage: first });
   },
   snap: (ids: string[], target: string, side: 'before' | 'after') => run((d) => snapTo(d, ids, target, side)),
   /** Tira a página do layout; se era a da frente, a seguinte (ainda no layout) passa a ser a ativa. */

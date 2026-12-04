@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, createDoc, fullText, importText, parseText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 
@@ -150,5 +150,36 @@ describe('árvore sem perdas', () => {
     const long = 'x'.repeat(300); // ~9 linhas estimadas
     expect(paginate([long, long, long, 'curto']).map((p) => p.length)).toEqual([2, 2]);
     expect(paginate(['a'])).toEqual([['a']]);
+  });
+});
+
+describe('importar texto', () => {
+  it('títulos abrem página; linha em branco separa parágrafos; quebra simples vira espaço', () => {
+    const md = '# Capítulo 1 — A partida\r\n\r\nO trem saiu cedo. Ninguém\r\nna plataforma acenou.\r\n\r\nLá fora, o campo **corria**.\r\n\r\n---\r\n\r\n## O vagão\r\n\r\nHavia um banco vazio.\r\n';
+    expect(parseText(md)).toEqual([
+      { title: 'Capítulo 1 — A partida', paras: ['O trem saiu cedo. Ninguém na plataforma acenou.', 'Lá fora, o campo corria.'] },
+      { title: 'O vagão', paras: ['Havia um banco vazio.'] },
+    ]);
+  });
+
+  it('limpa Markdown sem estragar o texto', () => {
+    expect(parseText('> - Veja [o site](http://x.y) e *isto*, `código` e __forte__.\nmeu_nome_de_arquivo fica')[0].paras)
+      .toEqual(['Veja o site e isto, código e forte. meu_nome_de_arquivo fica']);
+  });
+
+  it('--- e quebra de página sem título viram "arquivo — parte N"; página cheia continua com (2)', () => {
+    const doc: Doc = { pages: [], nodes: {} };
+    const longo = Array.from({ length: 12 }, (_, i) => `Parágrafo ${i} ${'palavra '.repeat(20)}`).join('\n\n');
+    const r = importText(doc, `Início.\n---\nMeio.\f\nFim.\n\n# Longo\n\n${longo}`, 'notas.txt');
+    expect('error' in r).toBe(false);
+    expect(doc.pages.map((p) => p.title)).toEqual(['notas — parte 1', 'notas — parte 2', 'notas — parte 3', 'Longo', 'Longo (2)', 'Longo (3)', 'Longo (4)']); // ~6 linhas por parágrafo → 3 por página
+    expect(doc.pages.at(-1)!.children.every((id) => doc.nodes[id].anchored && doc.nodes[id].level === 'paragraph')).toBe(true);
+  });
+
+  it('texto vazio é erro e não cria nada', () => {
+    const doc = createDoc();
+    const n = doc.pages.length;
+    expect(importText(doc, '  \n# \n---\n', 'vazio.md')).toEqual({ error: '"vazio.md" não tem texto para importar.' });
+    expect(doc.pages.length).toBe(n);
   });
 });
