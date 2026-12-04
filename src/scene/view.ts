@@ -77,7 +77,7 @@ export function sync(d: Doc, v: View) {
     const node = d.nodes[id];
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
-    const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}`;
+    const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}`;
     if (bv.key !== key) restyle(bv, key, sel.has(id));
     // Sem escala própria (node.scale é ignorado): o tamanho na tela vem só da distância. Só a prateleira encolhe.
     bv.obj.scale.setScalar(node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1);
@@ -113,7 +113,7 @@ function spawnPos(node: TextNode): THREE.Vector3 {
 }
 
 function restyle(bv: BlockView, key: string, selected: boolean) {
-  updateCard(bv.card, bv.node.text.trim(), bv.node.level, selected, view.dark, view.frame);
+  updateCard(bv.card, bv.node.text.trim(), bv.node.level, selected, view.dark, view.frame, view.labels);
   bv.key = key;
 }
 

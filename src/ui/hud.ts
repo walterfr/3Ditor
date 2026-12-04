@@ -52,6 +52,7 @@ export function initHud() {
   on('btn-theme-toggle', () => store.setView({ dark: !store.view.dark }));
   const frameSel = $<HTMLSelectElement>('sel-frame');
   frameSel.append(...FRAME_THEMES.map((f) => new Option(FRAME_LABEL[f], f)));
+  on('btn-labels', () => store.setView({ labels: !store.view.labels }));
   on('sel-frame', () => store.setView({ frame: frameSel.value as FrameTheme }), 'change');
 
   on('btn-undo', actions.undo);
@@ -129,6 +130,8 @@ export function renderHud(doc: Doc, view: View) {
   document.body.classList.toggle('theme-ar', !view.dark);
   $('btn-theme-toggle').textContent = view.dark ? 'AR Claro' : 'Espaço Escuro';
   $<HTMLSelectElement>('sel-frame').value = view.frame;
+  $('btn-labels').textContent = `Rótulos: ${view.labels ? 'On' : 'Off'}`;
+  $('btn-labels').classList.toggle('active', view.labels);
   $('btn-undo').disabled = !store.canUndo;
   $('btn-redo').disabled = !store.canRedo;
 

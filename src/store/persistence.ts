@@ -5,10 +5,10 @@ import { FRAME_THEMES, type Layout, type Store, type View } from './store';
 const KEY = '3ditor:doc';
 const VERSION = 1;
 
-export interface SaveFile { version: number; doc: Doc; prefs: Pick<View, 'layout' | 'dark' | 'frame'> }
+export interface SaveFile { version: number; doc: Doc; prefs: Pick<View, 'layout' | 'dark' | 'frame' | 'labels'> }
 
 export function serialize(doc: Doc, view: View): string {
-  const file: SaveFile = { version: VERSION, doc, prefs: { layout: view.layout, dark: view.dark, frame: view.frame } };
+  const file: SaveFile = { version: VERSION, doc, prefs: { layout: view.layout, dark: view.dark, frame: view.frame, labels: view.labels } };
   return JSON.stringify(file);
 }
 
@@ -51,7 +51,7 @@ export function parseSave(json: string): SaveFile {
   const prefs: Partial<SaveFile['prefs']> = f.prefs ?? {};
   const layout: Layout = (['stack', 'side', 'cascade'] as const).includes(prefs.layout!) ? prefs.layout! : 'stack';
   const frame = FRAME_THEMES.includes(prefs.frame!) ? prefs.frame! : 'lines';
-  return { version: VERSION, doc, prefs: { layout, dark: prefs.dark !== false, frame } };
+  return { version: VERSION, doc, prefs: { layout, dark: prefs.dark !== false, frame, labels: prefs.labels !== false } };
 }
 
 export function loadLocal(): SaveFile | null {
