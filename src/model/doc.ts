@@ -344,9 +344,21 @@ export function parseText(text: string): { title: string | null; paras: string[]
 
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
+/**
+ * Texto extraído de PDF/OCR → parágrafos: linha em branco separa; as linhas de um bloco se juntam e
+ * "pala-⏎vra" (hífen no fim da linha + minúscula) volta a ser "palavra"; "1990-⏎2000" fica "1990-2000".
+ */
+// ponytail: palavra composta quebrada no hífen ("guarda-⏎chuva") também perde o hífen; dicionário resolveria.
+export const joinLines = (text: string) => text.replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)
+  .map((b) => b.replace(/(\p{L})-[ \t]*\n[ \t]*(?=\p{Ll})/gu, '$1').replace(/([\p{L}\d])-[ \t]*\n[ \t]*(?=[\p{L}\d])/gu, '$1-')
+    .replace(/\s+/g, ' ').trim())
+  .filter(Boolean);
+
 /** Acrescenta o texto como páginas novas no fim (títulos das seções; página cheia continua em "Título (2)"). */
-export function importText(doc: Doc, text: string, name: string): Result {
-  const sections = parseText(text);
+export const importText = (doc: Doc, text: string, name: string) => importSections(doc, parseText(text), name);
+
+/** Seções já separadas (ex.: uma por página do PDF) → páginas novas no fim. */
+export function importSections(doc: Doc, sections: { title: string | null; paras: string[] }[], name: string): Result {
   if (!sections.length) return { error: `"${name}" não tem texto para importar.` };
   const base = name.replace(/\.[^.]+$/, '') || 'Texto importado';
   let part = 0;
