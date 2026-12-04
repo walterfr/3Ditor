@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { blocks, clearSnap, drag, followPage, hitTargets, pageHandleAt, pageView, updateDrop } from './view';
+import { blocks, clearSnap, drag, followPage, hitTargets, pageHandleAt, pageView, startTrail, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
 import { syncSliders } from '../ui/hud';
 import { editInline } from '../ui/modal';
@@ -71,6 +71,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   raycaster.ray.intersectPlane(plane, p);
   grabOffset.copy(mesh.position).sub(content.worldToLocal(p));
   startZ = mesh.position.z;
+  startTrail();
 }
 
 /** Leva o bloco (ou a página) agarrado para onde o raio cruza o plano de arraste. */

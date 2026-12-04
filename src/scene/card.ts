@@ -11,11 +11,11 @@ import { LEVELS, type Level } from '../model/levels';
 
 /** Medidas em "pixels de cartão", como no protótipo; 125 px = 1 unidade do mundo. */
 const SIZES: Record<Level, { maxW: number; font: number; padX: number; padY: number; line: number; minW: number }> = {
-  paragraph: { maxW: 680, font: 26, padX: 28, padY: 22, line: 36, minW: 140 },
-  sentence: { maxW: 560, font: 25, padX: 24, padY: 18, line: 34, minW: 140 },
-  word: { maxW: 360, font: 30, padX: 22, padY: 16, line: 38, minW: 140 },
-  syllable: { maxW: 220, font: 34, padX: 20, padY: 16, line: 40, minW: 110 },
-  letter: { maxW: 120, font: 42, padX: 18, padY: 16, line: 46, minW: 84 },
+  paragraph: { maxW: 680, font: 26, padX: 14, padY: 10, line: 36, minW: 140 },
+  sentence: { maxW: 560, font: 25, padX: 12, padY: 9, line: 34, minW: 120 },
+  word: { maxW: 360, font: 30, padX: 10, padY: 8, line: 38, minW: 60 },
+  syllable: { maxW: 220, font: 34, padX: 10, padY: 8, line: 40, minW: 50 },
+  letter: { maxW: 120, font: 42, padX: 10, padY: 8, line: 46, minW: 44 },
 };
 const U = 1 / 125;
 const TEXT_Z = 0.002;
@@ -68,7 +68,7 @@ export function updateCard(card: Card, text: string, level: Level, selected: boo
   const inline = level === 'word' || level === 'syllable' || level === 'letter';
 
   const { label, body } = card;
-  // Rótulo só em parágrafo/período: em cartões pequenos, ponto e borda coloridos já dizem o nível.
+  // Rótulo só em parágrafo/período: em cartões pequenos, o sublinhado colorido já diz o nível.
   label.visible = !inline;
   label.text = inline ? '' : cfg.label.toUpperCase();
   label.fontSize = 11 * U;
@@ -100,17 +100,20 @@ function layout(card: Card) {
   const sz = SIZES[st.level];
   const inline = st.level === 'word' || st.level === 'syllable' || st.level === 'letter';
   const [x0, y0, x1, y1] = info.blockBounds;
-  const badge = inline ? 16 : 24;
+  const badge = inline ? 0 : 18;
   const w = Math.max(sz.minW, Math.min(sz.maxW, Math.ceil((x1 - x0) / U + sz.padX * 2 + 12)));
   const h = Math.ceil(Math.max(y1 - y0, sz.line * U) / U + sz.padY * 2 + badge);
 
   if (card.size.w !== w * U || card.size.h !== h * U) { card.size = { w: w * U, h: h * U }; cardLayoutVersion++; }
-  card.chrome.geometry.dispose();
-  card.chrome.geometry = chromeGeometry(w, h, st.level, st.selected, st.dark);
-  frames.setGeometryAt(card.slot, card.chrome.geometry);
-  frames.setVisibleAt(card.slot, true);
-  card.label.position.set((-w / 2 + sz.padX + 11) * U, (h / 2 - sz.padY - 2) * U, TEXT_Z);
+  card.label.position.set((-w / 2 + sz.padX) * U, (h / 2 - sz.padY - 6) * U, TEXT_Z);
   card.body.position.set(inline ? 0 : (-w / 2 + sz.padX) * U, (h / 2 - sz.padY - badge) * U, TEXT_Z);
+  // Alvo de clique = cartão inteiro; o que se vê é só a sombra das linhas.
+  card.chrome.geometry.dispose();
+  card.chrome.geometry = new THREE.ShapeGeometry(rect(w, h, 0, 8)).scale(U, U, 1);
+  const shadow = chromeGeometry(lineBoxes(card.body), st.level, st.selected, st.dark);
+  frames.setGeometryAt(card.slot, shadow);
+  shadow.dispose();
+  frames.setVisibleAt(card.slot, true);
 }
 
 const tint = new THREE.Vector4();
@@ -164,12 +167,6 @@ function roundedRect<T extends THREE.Path>(path: T, left: number, top: number, w
 const rect = (w: number, h: number, inset: number, r: number) =>
   roundedRect(new THREE.Shape(), -w / 2 + inset, h / 2 - inset, w - inset * 2, h - inset * 2, r);
 
-function ring(w: number, h: number, inset: number, thickness: number, r: number) {
-  const shape = rect(w, h, inset, r);
-  shape.holes.push(roundedRect(new THREE.Path(), -w / 2 + inset + thickness, h / 2 - inset - thickness, w - (inset + thickness) * 2, h - (inset + thickness) * 2, Math.max(r - thickness, 1)));
-  return shape;
-}
-
 const RGBA = /rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+))?\s*\)/;
 function rgba(css: string): [THREE.Color, number] {
   const m = css.match(RGBA);
@@ -187,18 +184,53 @@ function painted(shape: THREE.Shape, css: string) {
   return g;
 }
 
-function chromeGeometry(w: number, h: number, level: Level, selected: boolean, dark: boolean) {
-  const cfg = LEVELS[level];
-  const s = SIZES[level];
-  // Ordem importa: peças posteriores desenham por cima (mesma profundidade, depthFunc <=).
-  const parts = [
-    painted(rect(w, h, 4, 18), dark ? cfg.bgDark : cfg.bgLight),
-    painted(ring(w, h, 4, selected ? 4.5 : 2.2, 18), selected ? '#ffffff' : cfg.color),
-  ];
-  if (selected) parts.push(painted(ring(w, h, 8.5, 2, 14), cfg.color));
-  const dot = new THREE.Shape().absarc(-w / 2 + s.padX, h / 2 - s.padY - 2, 4.5, 0, Math.PI * 2, false);
-  parts.push(painted(dot, cfg.color));
+type Box = { l: number; r: number; b: number; t: number };
+const MAX_LINES = 12;
 
+/** Caixas das linhas do texto (px de cartão, origem no centro do cartão), pelos carets do troika. */
+function lineBoxes(body: Text): Box[] {
+  const caret = (body.textRenderInfo as { caretPositions?: Float32Array } | undefined)?.caretPositions;
+  const text = body.text as string;
+  if (!caret) return [];
+  const lines = new Map<number, Box>();
+  for (let i = 0; i < text.length; i++) {
+    if (/\s/.test(text[i])) continue; // espaço de quebra alongaria a linha
+    const [x0, x1, b, t] = caret.subarray(i * 4, i * 4 + 4);
+    const key = Math.round(b * 1000);
+    const box = lines.get(key);
+    if (box) { box.l = Math.min(box.l, x0, x1); box.r = Math.max(box.r, x0, x1); }
+    else lines.set(key, { l: Math.min(x0, x1), r: Math.max(x0, x1), b, t });
+  }
+  const { x, y } = body.position;
+  const boxes = [...lines.values()].sort((p, q) => q.t - p.t).map((k) => ({ l: (x + k.l) / U, r: (x + k.r) / U, b: (y + k.b) / U, t: (y + k.t) / U }));
+  // ponytail: teto fixo de linhas (o lote reserva vértices fixos por cartão); o resto entra na última caixa.
+  while (boxes.length > MAX_LINES) {
+    const last = boxes.pop()!;
+    const prev = boxes.at(-1)!;
+    Object.assign(prev, { l: Math.min(prev.l, last.l), r: Math.max(prev.r, last.r), b: last.b });
+  }
+  return boxes;
+}
+
+/** Sombra justa em cada linha + sublinhado na cor do nível (mais forte e tingido quando selecionado). */
+function chromeGeometry(lines: Box[], level: Level, selected: boolean, dark: boolean) {
+  const cfg = LEVELS[level];
+  const PAD_X = 6;
+  const PAD_Y = 3;
+  const line = selected ? 3.5 : 1.6;
+  // Ordem importa: peças posteriores desenham por cima (mesma profundidade, depthFunc <=).
+  const parts: THREE.BufferGeometry[] = [];
+  lines.forEach((k, i) => {
+    // Linhas vizinhas se encontram no meio do vão: a sombra não escurece em dobro onde se tocam.
+    const top = i ? (lines[i - 1].b + k.t) / 2 : k.t + PAD_Y;
+    const bottom = i < lines.length - 1 ? (k.b + lines[i + 1].t) / 2 : k.b - PAD_Y;
+    const box = (l: number, t: number, w: number, h: number, r: number) => roundedRect(new THREE.Shape(), l, t, w, h, r);
+    const w = k.r - k.l + PAD_X * 2;
+    parts.push(painted(box(k.l - PAD_X, top, w, top - bottom, 7), dark ? cfg.bgDark : cfg.bgLight));
+    if (selected) parts.push(painted(box(k.l - PAD_X, top, w, top - bottom, 7), cfg.color.replace(/^#(..)(..)(..)$/, (_, r, g, b) => `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, 0.22)`)));
+    parts.push(painted(box(k.l - PAD_X + 4, k.b + line / 2 - 1, w - 8, line, line / 2), cfg.color));
+  });
+  if (!parts.length) return new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute([], 3)).setAttribute('color', new THREE.Float32BufferAttribute([], 4));
   const merged = mergeGeometries(parts)!;
   parts.forEach((p) => p.dispose());
   return merged.scale(U, U, 1);
@@ -213,8 +245,8 @@ function chromeGeometry(w: number, h: number, level: Level, selected: boolean, d
 // profundidade, então o texto atrás delas continua aparecendo.
 const FRAME_MATERIAL = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, side: THREE.DoubleSide });
 const FRAME_DEPTH = new THREE.MeshBasicMaterial({ vertexColors: true, colorWrite: false, alphaTest: 0.5, side: THREE.DoubleSide });
-// Toda moldura tem o mesmo nº de vértices/índices (só muda o tamanho): uma reserva fixa por cartão.
-const SAMPLE = chromeGeometry(300, 120, 'paragraph', true, true);
+// Reserva fixa por cartão: a sombra do pior caso (MAX_LINES linhas, selecionada); menos linhas cabem nela.
+const SAMPLE = chromeGeometry(Array.from({ length: MAX_LINES }, (_, i) => ({ l: -300, r: 300, b: -i * 40 - 30, t: -i * 40 })), 'paragraph', true, true);
 const VERTS = SAMPLE.attributes.position.count;
 const INDICES = SAMPLE.index!.count;
 let capacity = 64;

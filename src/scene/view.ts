@@ -243,9 +243,19 @@ const SPEED_WINDOW = 80; // ms de histórico para medir a velocidade (filtra o t
 /** Posições recentes do bloco agarrado (mundo), para a velocidade. */
 const trail: { p: THREE.Vector3; t: number }[] = [];
 let trailLead: string | null = null;
+/** Chamado ao agarrar: a 1ª amostra é a posição de partida (senão um salto de um quadro mede velocidade 0). */
+export function startTrail() {
+  const lead = drag.id && blocks.get(drag.id);
+  trail.length = 0;
+  trailLead = drag.id;
+  if (lead) trail.push({ p: lead.obj.getWorldPosition(new THREE.Vector3()), t: performance.now() });
+}
 function leadVelocity(lead: BlockView): THREE.Vector3 {
   const now = performance.now();
-  if (trailLead !== drag.id) { trail.length = 0; trailLead = drag.id; }
+  if (trailLead !== drag.id) startTrail();
+  // Parado não gera amostras: o repouso não conta como tempo de movimento.
+  const last = trail.at(-1);
+  if (last && now - last.t > SPEED_WINDOW) trail.splice(0, trail.length, { p: last.p, t: now - SPEED_WINDOW });
   trail.push({ p: lead.obj.getWorldPosition(new THREE.Vector3()), t: now });
   while (trail.length > 2 && now - trail[1].t > SPEED_WINDOW) trail.shift();
   const [a, b] = [trail[0], trail.at(-1)!];
@@ -278,10 +288,13 @@ function findSnap(lead: BlockView): Snap | null {
     if (!best || overlap > best.overlap || (overlap === best.overlap && dist < best.dist)) best = { id, overlap, dist, axis: gx >= gy ? 'x' : 'y' };
   }
   if (!best) return null;
-  const p = blocks.get(best.id)!.obj.position;
+  // Lado e sentido do choque pela direção de onde o bloco veio (1ª amostra recente), não pelos centros:
+  // caindo bem em cima da irmã os centros coincidem e não dizem nada. (content não gira: eixos do mundo valem.)
   const ax = best.axis;
-  const side = (ax === 'x' ? a.x < p.x : a.y > p.y) ? 'before' : 'after';
-  const closing = v[ax] * Math.sign(p[ax] - a[ax]); // > 0 = indo de encontro à irmã
+  const p = blocks.get(best.id)!.obj.getWorldPosition(new THREE.Vector3());
+  const from = trail[0]?.p ?? lead.obj.getWorldPosition(new THREE.Vector3());
+  const side = (ax === 'x' ? from.x < p.x : from.y > p.y) ? 'before' : 'after';
+  const closing = v[ax] * Math.sign(p[ax] - from[ax]); // > 0 = indo de encontro à irmã
   const impact = closing >= IMPACT_SPEED();
   const keep = drag.snap?.hit && drag.snap.id === best.id;
   const hit = impact || best.overlap >= (keep ? HIT_OUT : HIT_IN);
