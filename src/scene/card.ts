@@ -10,13 +10,16 @@ import interBold from '@fontsource/inter/files/inter-latin-700-normal.woff?url';
 import { LEVELS, type Level } from '../model/levels';
 import type { FrameTheme } from '../store/store';
 
-/** Medidas em "pixels de cartão", como no protótipo; 125 px = 1 unidade do mundo. */
+/**
+ * Medidas em "pixels de cartão", como no protótipo; 125 px = 1 unidade do mundo.
+ * Fonte única em todos os níveis: no mesmo plano tudo tem o mesmo tamanho, e o tamanho na tela diz só a distância.
+ */
 const SIZES: Record<Level, { maxW: number; font: number; padX: number; padY: number; line: number; minW: number }> = {
   paragraph: { maxW: 680, font: 26, padX: 14, padY: 10, line: 36, minW: 140 },
-  sentence: { maxW: 560, font: 25, padX: 12, padY: 9, line: 34, minW: 120 },
-  word: { maxW: 360, font: 30, padX: 10, padY: 8, line: 38, minW: 60 },
-  syllable: { maxW: 220, font: 34, padX: 10, padY: 8, line: 40, minW: 50 },
-  letter: { maxW: 120, font: 42, padX: 10, padY: 8, line: 46, minW: 44 },
+  sentence: { maxW: 560, font: 26, padX: 12, padY: 9, line: 36, minW: 120 },
+  word: { maxW: 360, font: 26, padX: 10, padY: 8, line: 36, minW: 60 },
+  syllable: { maxW: 220, font: 26, padX: 10, padY: 8, line: 36, minW: 50 },
+  letter: { maxW: 120, font: 26, padX: 10, padY: 8, line: 36, minW: 44 },
 };
 /** Tema E (bloco antigo): folgas maiores, cartão opaco inteiro. */
 const BLOCK_PAD: Record<Level, { padX: number; padY: number; minW: number }> = {

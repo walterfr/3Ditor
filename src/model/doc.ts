@@ -251,11 +251,6 @@ export function restorePage(doc: Doc, pageId: string): Result {
   return { select: [], msg: 'Página de volta ao lugar.' };
 }
 
-export function setScale(doc: Doc, ids: string[], scale: number): Result {
-  ids.forEach((id) => (doc.nodes[id].scale = scale));
-  return { select: ids };
-}
-
 /** Ancora na página. Se for outra página, o bloco muda de lugar no texto (vai para o fim dela). */
 export function anchor(doc: Doc, id: string, pageId: string, offset: Vec3): Result {
   const n = doc.nodes[id];

@@ -4,7 +4,7 @@ import { siblingsOf, type Doc } from '../model/doc';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
-import { blocks, drag, flyTo, preview } from '../scene/view';
+import { blocks, drag, flyTo, planeZ, preview } from '../scene/view';
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
 const on = (id: string, fn: (e: Event) => void, ev = 'click') => $(id).addEventListener(ev, fn);
@@ -14,6 +14,13 @@ const CAMERA: Record<Layout, [[number, number, number], [number, number, number]
   side: [[0, 1.2, 16.5], [0, 0, 0]],
   cascade: [[0, -2.5, 16], [0, -3.5, 0]],
 };
+/**
+ * "Tamanho" no inspetor = quanto maior o bloco parece em relação ao papel, visto da câmera padrão.
+ * Muda o Z, não a escala: perspectiva com a câmera a D do papel → tamanho s ⇔ Z = papel + D·(1 − 1/s).
+ */
+const D = CAMERA.stack[0][2];
+const zForSize = (id: string, s: number) => planeZ(id) + D * (1 - 1 / s);
+const sizeForZ = (id: string, z: number) => D / (D - (z - planeZ(id)));
 const fly = ([p, l]: [[number, number, number], [number, number, number]]) =>
   flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] });
 
@@ -86,10 +93,10 @@ export function initHud() {
   }
   on('slider-scale', (e) => {
     const v = parseFloat((e.target as HTMLInputElement).value);
-    store.view.selection.forEach((id) => preview(id, (m) => m.scale.setScalar(v)));
+    store.view.selection.forEach((id) => preview(id, (m) => (m.position.z = zForSize(id, v))));
     $('val-scale').textContent = `${v.toFixed(2)}x`;
   }, 'input');
-  on('slider-scale', (e) => actions.setScale(parseFloat((e.target as HTMLInputElement).value)), 'change');
+  on('slider-scale', () => actions.moveTo(store.view.selection, (id) => ({ ...blocks.get(id)!.obj.position })), 'change');
 
   on('btn-bring-front', () => actions.setZ(2.2));
   on('btn-send-back', () => actions.setZ(-4.5));
@@ -160,6 +167,7 @@ export function syncSliders() {
     $<HTMLInputElement>(`slider-${axis}`).value = p[axis].toFixed(2);
     $(`val-${axis}`).textContent = p[axis].toFixed(2);
   }
-  $<HTMLInputElement>('slider-scale').value = b.obj.scale.x.toFixed(2);
-  $('val-scale').textContent = `${b.obj.scale.x.toFixed(2)}x`;
+  const s = sizeForZ(id, p.z);
+  $<HTMLInputElement>('slider-scale').value = s.toFixed(2);
+  $('val-scale').textContent = `${s.toFixed(2)}x`;
 }
