@@ -8,6 +8,7 @@ import { scene } from './setup';
 import { LEVELS } from '../model/levels';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
+import type { PageView } from './view';
 
 const BTN_W = 0.1;
 const BTN_H = 0.045;
@@ -148,6 +149,44 @@ export function panelButtonPos(name: string) {
 }
 export const panelVisible = () => panel.visible;
 
+// Aviso 3D (no Quest o toast HTML não aparece): faixa acima do painel, some em 2 s. Fica visível
+// também no modo só gestos, quando o painel está escondido.
+const note = new THREE.Group();
+note.visible = false;
+note.add(new THREE.Mesh(roundedRect(PANEL_W, 0.05, 0.012), new THREE.MeshBasicMaterial({ color: 0x0f172a })));
+const noteText = label('', FONT);
+note.add(noteText);
+scene.add(note);
+let noteTimer = 0;
+export function showNote(msg: string) {
+  panel.updateMatrixWorld();
+  note.position.copy(panel.localToWorld(new THREE.Vector3(0, PANEL_H / 2 + 0.04, 0)));
+  note.quaternion.copy(panel.quaternion);
+  noteText.text = msg;
+  noteText.sync();
+  note.visible = true;
+  clearTimeout(noteTimer);
+  noteTimer = window.setTimeout(() => (note.visible = false), 2000);
+}
+export const noteShown = () => (note.visible ? noteText.text : '');
+
+// Lixeira: faixa sob a página enquanto um bloco é arrastado no AR; vermelha quando soltar ali exclui.
+// Filha da folha (unidades de página): acompanha pilha, mural e cascata sozinha.
+const trash = new THREE.Group();
+const trashMat = new THREE.MeshBasicMaterial({ color: 0xef4444, transparent: true, depthWrite: false });
+trash.add(new THREE.Mesh(roundedRect(6.4, 3, 0.3), trashMat));
+const trashText = label('LIXEIRA · solte para excluir', 0.4);
+trash.add(trashText);
+trash.position.set(0, -6.1, 0);
+trash.visible = false;
+export function setTrash(pv: PageView | null, hot = false) {
+  trash.visible = !!pv;
+  if (!pv) return;
+  if (trash.parent !== pv.mesh) pv.mesh.add(trash);
+  trashMat.opacity = hot ? 0.45 : 0.12;
+  trashText.color = hot ? 0xffffff : 0xfca5a5;
+}
+
 // Teclado do sistema: textarea fora da tela, mas focável (display:none não recebe foco).
 const input = document.createElement('textarea');
 input.setAttribute('aria-label', 'Editar bloco');
@@ -158,7 +197,7 @@ let creating = false; // true: o texto vira um bloco novo (botão Novo)
 let original = '';
 
 /**
- * Edita o bloco selecionado com o teclado do sistema (botão Editar ou gesto de segurar parado), ou
+ * Edita o bloco selecionado com o teclado do sistema (botão Editar ou A/X no controle), ou
  * escreve um bloco novo (botão Novo). Teclado físico e o microfone do teclado do Quest caem no mesmo campo.
  */
 export function startEdit(fresh = false) {

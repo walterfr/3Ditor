@@ -4,11 +4,16 @@
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
 import { cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
-import { belowPage, drag } from './view';
-import { panelPress, setPanelVisible, startEdit, togglePanelMode } from './xr-panel';
-import { actions } from '../app';
+import { belowPage, drag, pageView } from './view';
+import { panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
+import { actions, store } from '../app';
 
-const HOLD_MS = 1000; // segurar parado = editar
+/** Vibração no controle que agiu (mãos não têm: o chamado vira nada). */
+type Ctrl = THREE.XRTargetRaySpace & { userData: { src?: XRInputSource } };
+const buzz = (c: Ctrl, strength: number, ms: number) =>
+  (c.userData.src?.gamepad?.hapticActuators as { pulse?(v: number, d: number): unknown }[] | undefined)?.[0]?.pulse?.(strength, ms);
+
+const pressed = new WeakMap<Gamepad, boolean[]>(); // estado anterior dos botões (borda de subida)
 const hands: THREE.XRHandSpace[] = [];
 let palmUp = false;
 const palm = new THREE.Vector3();
@@ -23,6 +28,16 @@ export function xrFrame() {
   }));
   if (!palmUp && up > 0.7) { palmUp = true; togglePanelMode(); }
   else if (palmUp && up < 0.3) palmUp = false;
+  // Botões do controle (xr-standard): 4 = A/X edita o selecionado (sem seleção: bloco novo); 5 = B/Y desfaz.
+  for (const src of renderer.xr.getSession()?.inputSources ?? []) {
+    const gp = src.gamepad;
+    if (!gp) continue;
+    const before = pressed.get(gp) ?? [];
+    const now = gp.buttons.map((b) => b.pressed);
+    pressed.set(gp, now);
+    if (now[4] && !before[4]) startEdit(store.view.selection.length === 0);
+    if (now[5] && !before[5]) { const could = store.canUndo; actions.undo(); showNote(could ? 'Desfeito' : 'Nada para desfazer'); }
+  }
 }
 
 const AR_SCALE = 0.08; // página ≈ 51 × 64 cm
@@ -75,15 +90,20 @@ export async function initXR() {
 
   // Controle/mão/toque usam a mesma camada de entrada do mouse: apertar (pinça/gatilho) = agarrar ou
   // limpar a seleção no vazio, mover = arrastar, soltar = commit; pinça dupla = quebrar (em grab).
-  // Gestos (handoff §10): segurar parado ~1 s = editar; soltar abaixo da página = excluir;
-  // as duas mãos pinçando e se aproximando = reagrupar. O painel A vem antes: toque nele não mexe em blocos.
+  // Gestos: soltar na lixeira (abaixo da página) = excluir, com aviso 3D e B/Y para desfazer; as duas
+  // mãos pinçando e se aproximando = reagrupar. Segurar parado não faz nada (editar é A/X ou o painel).
+  // O painel A vem antes: toque nele não mexe em blocos. Vibração marca cada passo.
   const raycaster = new THREE.Raycaster();
-  const controllers = [0, 1].map((i) => renderer.xr.getController(i));
+  const controllers = [0, 1].map((i) => renderer.xr.getController(i) as Ctrl);
   const gap = () => controllers[0].position.distanceTo(controllers[1].position);
   let held: THREE.XRTargetRaySpace | null = null;
   let pairGap = 0; // > 0: duas mãos pinçando; distância inicial entre elas
-  let pinches = 0;
+  let hot = false; // bloco sobre a lixeira
+  let snapKey = ''; // encaixe sugerido/colisão atual (vibra quando muda)
+  const activeTrash = () => setTrash(pageView(store.doc.pages[store.view.activePage]?.id ?? '') ?? null);
   for (const controller of controllers) {
+    controller.addEventListener('connected', (e) => (controller.userData.src = e.data));
+    controller.addEventListener('disconnected', () => (controller.userData.src = undefined));
     const ray = () => {
       controller.updateMatrixWorld();
       return raycaster.setFromXRController(controller).ray;
@@ -95,19 +115,26 @@ export async function initXR() {
         pairGap = gap();
         return;
       }
-      if (held || panelPress(ray())) return;
+      if (held) return;
+      if (panelPress(ray())) return void buzz(controller, 0.2, 10);
       held = controller;
       grab(ray());
-      const id = drag.id;
-      const mine = ++pinches;
-      if (id) setTimeout(() => {
-        if (mine !== pinches || held !== controller || drag.id !== id || drag.moved || pairGap) return;
-        cancelDrag();
-        held = null;
-        startEdit();
-      }, HOLD_MS);
+      if (isPageDrag()) buzz(controller, 0.4, 30);
+      else if (drag.id) { buzz(controller, 0.25, 15); activeTrash(); }
     });
-    controller.addEventListener('move', () => { if (held === controller) dragTo(ray()); });
+    controller.addEventListener('move', () => {
+      if (held !== controller) return;
+      const had = drag.id;
+      dragTo(ray());
+      if (had && !drag.id) { buzz(controller, 0.7, 40); setTrash(null); return; } // colisão reagrupou na hora
+      if (!drag.id) return;
+      const pv = belowPage();
+      if (!!pv !== hot) { hot = !!pv; if (hot) { buzz(controller, 0.5, 25); setTimeout(() => buzz(controller, 0.5, 25), 60); } }
+      if (pv) setTrash(pv, true);
+      else activeTrash();
+      const key = drag.snap ? `${drag.snap.id}|${drag.snap.hit}` : '';
+      if (key !== snapKey) { if (drag.snap) buzz(controller, drag.snap.hit ? 0.7 : 0.4, drag.snap.hit ? 40 : 20); snapKey = key; }
+    });
     controller.addEventListener('selectend', () => {
       if (pairGap) {
         const closer = gap() < pairGap * 0.6;
@@ -116,8 +143,17 @@ export async function initXR() {
         if (closer) actions.regroup();
       } else if (held === controller) {
         held = null;
-        release(belowPage());
+        const page = isPageDrag();
+        const below = !!belowPage();
+        const del = below && drag.moved && !drag.snap?.hit;
+        const n = drag.ids.size;
+        release(below);
+        if (del) { buzz(controller, 1, 80); showNote(`Excluído: ${n} bloco${n > 1 ? 's' : ''} · B = Desfazer`); }
+        else if (page) buzz(controller, 0.3, 20);
       }
+      hot = false;
+      snapKey = '';
+      setTrash(null);
     });
   }
   for (const i of [0, 1]) hands.push(renderer.xr.getHand(i)); // juntas das mãos (palma para cima)

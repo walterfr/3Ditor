@@ -7,7 +7,7 @@ import { content, renderer } from './setup';
 import { blocks, pageView } from './view';
 import { actions, posOf, store, toast } from '../app';
 import { visibleIds } from '../model/doc';
-import { isEditing, isGestureMode, panelButtonPos, panelVisible } from './xr-panel';
+import { isEditing, isGestureMode, noteShown, panelButtonPos, panelVisible } from './xr-panel';
 import * as THREE from 'three';
 
 type Remote = { dispatch(method: string, params?: Record<string, unknown>): Promise<unknown> };
@@ -89,8 +89,14 @@ export async function runXRSelfTest(remote: Remote) {
     await aimAt(R, at(id));
     await pinch(R, 1);
     await wait(1400);
-    check('gesto: segurar parado ~1 s edita', isEditing());
+    check('gesto: segurar parado não edita mais', !isEditing());
     await pinch(R, 0);
+    await wait(200);
+    const pad = (index: number, value: number) => step(remote.dispatch('set_gamepad_state', { device: R, buttons: [{ index, value }] }));
+    await pad(3, 1); // A
+    await wait(200);
+    await pad(3, 0);
+    check('botão A edita o selecionado', isEditing());
     document.querySelector('textarea[aria-label="Editar bloco"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
 
     const q = at(id);
@@ -102,8 +108,12 @@ export async function runXRSelfTest(remote: Remote) {
     await pinch(R, 0);
     await wait(300);
     check('gesto: soltar abaixo da página exclui', !visibleIds(store.doc).includes(id));
-    actions.undo();
-    check('excluir por gesto é desfazível', visibleIds(store.doc).includes(id));
+    check('aviso 3D de exclusão', noteShown().startsWith('Excluído'), noteShown());
+    await pad(4, 1); // B
+    await wait(200);
+    await pad(4, 0);
+    await wait(200);
+    check('botão B desfaz a exclusão', visibleIds(store.doc).includes(id));
 
     // Reagrupar: quebra o parágrafo, agarra um filho com a direita, pinça com a esquerda e aproxima as mãos.
     actions.select([para]);
