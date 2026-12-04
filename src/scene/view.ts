@@ -79,7 +79,8 @@ export function sync(d: Doc, v: View) {
     bv.node = node;
     const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}`;
     if (bv.key !== key) restyle(bv, key, sel.has(id));
-    bv.obj.scale.setScalar(node.scale * (node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1));
+    // Sem escala própria (node.scale é ignorado): o tamanho na tela vem só da distância. Só a prateleira encolhe.
+    bv.obj.scale.setScalar(node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1);
     targetOf(node, bv.target);
     if (!drag.ids.has(id)) bv.animating = true;
   }
@@ -172,8 +173,7 @@ function flowItems(pageId: string, order: string[]) {
 function sizeOf(id: string) {
   const b = blocks.get(id);
   const s = b?.card.size.w ? b.card.size : { w: 2, h: 0.8 }; // antes do 1º layout do texto
-  const k = b?.node.scale ?? 1;
-  return { w: s.w * k, h: s.h * k };
+  return { w: s.w, h: s.h };
 }
 
 /** Linhas centralizadas, quebrando pela largura da página. O encaixe em curso abre espaço (placeholder). */
@@ -396,6 +396,8 @@ export function pageHandleAt(ray: THREE.Ray): string | null {
   return null;
 }
 export const pageView = (id: string) => pages.get(id);
+/** Z do plano da página do bloco: referência do "tamanho" no inspetor (tamanho 1 = no papel). */
+export const planeZ = (id: string) => (pages.get(blocks.get(id)?.node.pageId ?? '')?.target.z ?? 0) + FLOW.z;
 /** Texto ancorado da página acompanha o novo alvo dela (arraste levando o texto). */
 export function followPage(id: string) {
   for (const b of blocks.values()) {

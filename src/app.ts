@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, setScale, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -84,7 +84,6 @@ export const actions = {
   },
   nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
   setZ: (z: number) => actions.moveTo(sel(), withZ(() => z)),
-  setScale: (s: number) => { if (sel().length) store.commit((d) => setScale(d, sel(), s)); },
   anchor: () => {
     const [id] = sel();
     if (!id) return;
