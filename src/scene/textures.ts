@@ -54,6 +54,28 @@ export function createPageTexture(title: string, dark: boolean, extra = 0) {
   return toTexture(canvas);
 }
 
+/** Etiqueta (pílula escura, texto e borda em `color`); `aspect` = largura/altura, para o plano. */
+export function createLabelTexture(text: string, color: string) {
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d')!;
+  const font = '600 28px Inter, sans-serif';
+  ctx.font = font;
+  canvas.width = Math.ceil(ctx.measureText(text).width) + 32;
+  canvas.height = 48;
+  ctx.font = font; // redimensionar o canvas zera o contexto
+  ctx.beginPath();
+  ctx.roundRect(2, 2, canvas.width - 4, 44, 12);
+  ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = color;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 16, 25);
+  return { texture: toTexture(canvas), aspect: canvas.width / canvas.height };
+}
+
 function toTexture(canvas: HTMLCanvasElement) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;

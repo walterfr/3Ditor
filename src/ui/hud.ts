@@ -8,6 +8,7 @@ import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
 import { blocks, drag, flowInfo, flyTo, overflow, planeZ, preview } from '../scene/view';
 import { importPdf } from './pdf';
+import { renderer } from '../scene/setup';
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
 const on = (id: string, fn: (e: Event) => void, ev = 'click') => $(id).addEventListener(ev, fn);
@@ -299,6 +300,16 @@ function renderFlow() {
   $('btn-spatial-order').disabled = !n;
   $('spatial-count').textContent = String(n);
   $('spatial-count').classList.toggle('hidden', !n);
+  // Encaixe em curso: ordem do texto em volta do ponto de entrada, peça nova em verde (no AR, só a prévia 3D).
+  const d = flowInfo.drop;
+  $('drop-strip').style.display = d && !renderer.xr.isPresenting ? 'block' : 'none';
+  if (!d) return;
+  const part = (t: string, cls: string) => Object.assign(document.createElement('span'), { textContent: `${t} `, className: cls });
+  $('drop-strip-text').replaceChildren(
+    ...[...(d.more[0] ? ['…'] : []), ...d.before].map((t) => part(t, 'opacity-70')),
+    ...d.moving.map((t) => part(t, 'px-1 rounded bg-emerald-500/25 text-emerald-300 font-semibold')),
+    ...[...d.after, ...(d.more[1] ? ['…'] : [])].map((t) => part(t, 'opacity-70')),
+  );
 }
 
 /** Sliders mostram o destino do bloco (ou o mesh, durante o arraste). */

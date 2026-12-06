@@ -5,7 +5,7 @@ import { LEVELS } from '../model/levels';
 import { fullText, pieceCount, spatialCompare, spatialMismatch, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
 import { camera, content, controls, renderer, scene, setGridTheme } from './setup';
-import { createPageTexture } from './textures';
+import { createLabelTexture, createPageTexture } from './textures';
 import { cardLayer, cardLayoutVersion, cardText, createCard, disposeCard, placeCard, setCardOpacity, updateCard, type Card } from './card';
 
 type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -195,10 +195,15 @@ const FLOW = { width: 5.8, top: 3.25, gap: 0.14, z: 0.15, bottom: -3.75 }; // bo
  */
 export const overflow = new Map<string, { extra: number; keep: number }>();
 /**
- * Avisado depois de cada refluxo e quando muda `mismatch` (irmãos do selecionado fora da ordem espacial,
+ * Avisado depois de cada refluxo (página cheia, encaixe) e quando muda `mismatch` (irmãos do selecionado fora da ordem espacial,
  * como em applySpatialOrder): o HUD atualiza o que depende disso.
  */
-export const flowInfo = { onChange: () => {}, mismatch: [] as string[] };
+export const flowInfo = {
+  onChange: () => {},
+  mismatch: [] as string[],
+  /** Encaixe em curso: textos em volta do ponto de entrada (more = há mais antes/depois). */
+  drop: null as { before: string[]; moving: string[]; after: string[]; more: [boolean, boolean] } | null,
+};
 
 /** Blocos no fluxo da página, em ordem de leitura (os que estão sendo arrastados saem). */
 function flowItems(pageId: string, order: string[]) {
@@ -218,10 +223,15 @@ function sizeOf(id: string) {
 function layoutFlow() {
   flowPos.clear();
   overflow.clear();
+  ghosts.length = 0;
+  dropFlow = [];
   const order = visibleIds(doc);
   for (const page of doc.pages) {
     const items: { id: string | null; w: number; h: number }[] = flowItems(page.id, order).map((id) => ({ id, ...sizeOf(id) }));
-    if (drag.drop?.pageId === page.id) items.splice(drag.drop.index, 0, ...[...drag.ids].map((id) => ({ id: null, ...sizeOf(id) })));
+    if (drag.drop?.pageId === page.id) {
+      items.splice(drag.drop.index, 0, ...[...drag.ids].map((id) => ({ id: null, ...sizeOf(id) })));
+      dropFlow = items.map((it) => it.id);
+    }
     let y = FLOW.top;
     let row: typeof items = [];
     const over: string[] = [];
@@ -232,6 +242,7 @@ function layoutFlow() {
       for (const it of row) {
         if (it.id) flowPos.set(it.id, new THREE.Vector3(x + it.w / 2, y - h / 2, FLOW.z));
         if (it.id && y - h < FLOW.bottom) over.push(it.id);
+        if (!it.id) ghosts.push({ x: x + it.w / 2, y: y - h / 2, w: it.w, h: it.h });
         x += it.w + FLOW.gap;
       }
       y -= h + FLOW.gap;
@@ -374,6 +385,78 @@ export function clearSnap() {
   if (!flash) snapMark.visible = false;
 }
 
+// ---------- prévia do encaixe na página ----------
+// Linha verde no ponto de entrada, fantasma tracejado no lugar aberto, "↓ desce" nos blocos que andam e
+// etiqueta "entra antes de … · posição N" junto do bloco arrastado. A tira "ORDEM AO SOLTAR" (PC) fica no HUD.
+
+/** Lugares abertos pelo encaixe (local da página) e ids do fluxo da página do encaixe (null = lugar aberto). */
+const ghosts: { x: number; y: number; w: number; h: number }[] = [];
+let dropFlow: (string | null)[] = [];
+const MAX_DOWN = 64;
+const onTop = <T extends THREE.Object3D>(o: T) => { o.renderOrder = 6; o.frustumCulled = false; return o; };
+const dropPreview = new THREE.Group(); // filho da página do encaixe
+const insertLine = onTop(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x22c55e, depthTest: false })));
+const ghostLines = onTop(new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.12, gapSize: 0.08, depthTest: false })));
+const downTag = createLabelTexture('↓ desce', '#f59e0b');
+const downs = onTop(new THREE.InstancedMesh(new THREE.PlaneGeometry(0.2 * downTag.aspect, 0.2), new THREE.MeshBasicMaterial({ map: downTag.texture, transparent: true, depthTest: false }), MAX_DOWN));
+dropPreview.add(insertLine, ghostLines, downs);
+const dropLabel = onTop(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ transparent: true, depthTest: false })));
+dropLabel.visible = false;
+content.add(dropLabel);
+let dropLabelText = '';
+const short = (id: string) => { const t = fullText(doc, id).trim(); return t.length > 30 ? `${t.slice(0, 30)}…` : t; };
+
+function placeDropPreview() {
+  const pv = drag.drop && pages.get(drag.drop.pageId);
+  dropPreview.visible = dropLabel.visible = !!pv && ghosts.length > 0;
+  if (!pv || !drag.drop || !ghosts.length) { flowInfo.drop = null; return; }
+  pv.mesh.add(dropPreview);
+  const z = FLOW.z + 0.03;
+  const [g] = ghosts;
+  insertLine.position.set(g.x, g.y + g.h / 2 + FLOW.gap / 2, z);
+  insertLine.scale.set(g.w + 0.2, 0.05, 1);
+  const seg = ghosts.flatMap(({ x, y, w, h }) => {
+    const [l, r, t, b] = [x - w / 2, x + w / 2, y + h / 2, y - h / 2];
+    return [l, t, z, r, t, z, r, t, z, r, b, z, r, b, z, l, b, z, l, b, z, l, t, z];
+  });
+  ghostLines.geometry.dispose();
+  ghostLines.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.Float32BufferAttribute(seg, 3));
+  ghostLines.computeLineDistances();
+  // Blocos depois do ponto de entrada: descem (ou andam na linha) para abrir espaço.
+  const after = dropFlow.slice(dropFlow.lastIndexOf(null) + 1) as string[];
+  const m = new THREE.Matrix4();
+  downs.count = Math.min(after.length, MAX_DOWN);
+  after.slice(0, MAX_DOWN).forEach((id, i) => {
+    const p = flowPos.get(id)!;
+    const s = sizeOf(id);
+    downs.setMatrixAt(i, m.makeTranslation(p.x + s.w / 2 - 0.1 * downTag.aspect - 0.04, p.y - s.h / 2 + 0.14, z));
+  });
+  downs.instanceMatrix.needsUpdate = true;
+  const { index, ref, side } = drag.drop;
+  const text = `${ref && side === 'before' ? `entra antes de "${short(ref)}"` : ref ? 'entra no fim da página' : 'entra na página vazia'} · posição ${index + 1}`;
+  if (text !== dropLabelText) {
+    dropLabelText = text;
+    const tag = createLabelTexture(text, '#e2e8f0');
+    dropLabel.material.map?.dispose();
+    dropLabel.material.map = tag.texture;
+    dropLabel.material.needsUpdate = true;
+    dropLabel.scale.set(0.26 * tag.aspect, 0.26, 1);
+  }
+  const before = dropFlow.slice(0, index) as string[];
+  const order = visibleIds(doc);
+  flowInfo.drop = {
+    before: before.slice(-2).map(short), moving: [...drag.ids].sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(short),
+    after: after.slice(0, 2).map(short), more: [before.length > 2, after.length > 2],
+  };
+}
+
+/** Etiqueta do encaixe acompanha o bloco arrastado (logo abaixo dele). */
+function followDropLabel() {
+  const lead = drag.id && blocks.get(drag.id);
+  if (!dropLabel.visible || !lead) return;
+  dropLabel.position.copy(lead.obj.position).add(new THREE.Vector3(0, -sizeOf(drag.id!).h / 2 - 0.22, 0.05));
+}
+
 /** Página sob cuja base está o bloco agarrado (fora dela, na largura dela) = lixeira do AR; senão null. */
 export function belowPage(): PageView | null {
   const lead = drag.id && blocks.get(drag.id);
@@ -486,6 +569,7 @@ export function tick() {
     flowKey = key;
     layoutFlow();
     paintPages();
+    placeDropPreview();
     flowInfo.onChange();
     for (const [id, b] of blocks) {
       if (!b.node.anchored || drag.ids.has(id)) continue;
@@ -537,6 +621,7 @@ export function tick() {
   }
   if (tetherPos && tetherCol) tetherPos.needsUpdate = tetherCol.needsUpdate = true;
   markMismatch();
+  followDropLabel();
   if (flash > 0 && !drag.snap) {
     flash = Math.max(0, flash - 0.06);
     snapMark.material.opacity = flash;
