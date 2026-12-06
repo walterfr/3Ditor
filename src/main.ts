@@ -9,6 +9,7 @@ import { initHud, renderHud } from './ui/hud';
 import { initModal } from './ui/modal';
 import { initDrawer } from './ui/drawer';
 import { initDictation } from './ui/dictation';
+import { initNav } from './ui/nav';
 import { initXR, xrFrame } from './scene/xr';
 
 // Títulos das páginas são desenhados em Canvas: espera a fonte Inter (no máx. 1,5 s) para não medir com fallback.
@@ -18,6 +19,7 @@ initHud();
 initModal();
 initDrawer();
 initDictation();
+initNav();
 void initXR();
 
 const render = () => {
