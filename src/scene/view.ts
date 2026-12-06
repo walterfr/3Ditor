@@ -2,7 +2,7 @@
 // Posições "ao vivo" (arraste, sliders) mexem só no mesh e viram commit ao soltar.
 import * as THREE from 'three';
 import { LEVELS } from '../model/levels';
-import { fullText, pieceCount, spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
+import { fullText, pieceCount, spatialCompare, spatialMismatch, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
 import { camera, content, controls, renderer, scene, setGridTheme } from './setup';
 import { createPageTexture } from './textures';
@@ -194,8 +194,11 @@ const FLOW = { width: 5.8, top: 3.25, gap: 0.14, z: 0.15, bottom: -3.75 }; // bo
  * página (ordem do texto) ficam nela no ⤵ Repaginar — a família do 1º que transborda vai inteira.
  */
 export const overflow = new Map<string, { extra: number; keep: number }>();
-/** Avisado depois de cada refluxo: o HUD atualiza o que depende do fluxo. */
-export const flowInfo = { onChange: () => {} };
+/**
+ * Avisado depois de cada refluxo e quando muda `mismatch` (irmãos do selecionado fora da ordem espacial,
+ * como em applySpatialOrder): o HUD atualiza o que depende disso.
+ */
+export const flowInfo = { onChange: () => {}, mismatch: [] as string[] };
 
 /** Blocos no fluxo da página, em ordem de leitura (os que estão sendo arrastados saem). */
 function flowItems(pageId: string, order: string[]) {
@@ -382,6 +385,35 @@ export function belowPage(): PageView | null {
   return null;
 }
 
+// Ordem espacial pendente: ponto âmbar no canto dos irmãos soltos fora do lugar (família do selecionado).
+const MAX_DOTS = 64;
+const dots = new THREE.InstancedMesh(new THREE.CircleGeometry(0.075, 16), new THREE.MeshBasicMaterial({ color: 0xf59e0b, depthTest: false }), MAX_DOTS);
+dots.renderOrder = 5;
+dots.frustumCulled = false;
+dots.count = 0;
+content.add(dots);
+const dotMatrix = new THREE.Matrix4();
+/** Posição de destino (o arrastado vale onde está): não pisca enquanto os blocos animam. */
+const goalOf = (id: string) => {
+  const b = blocks.get(id);
+  return b ? toVec(drag.ids.has(id) ? b.obj.position : b.target) : worldPos(doc, id);
+};
+function markMismatch() {
+  const sel = view.selection[0];
+  const mis = sel && doc.nodes[sel] ? spatialMismatch(doc, sel, goalOf) : [];
+  if (mis.join() !== flowInfo.mismatch.join()) { flowInfo.mismatch = mis; flowInfo.onChange(); }
+  let k = 0;
+  for (const id of mis) {
+    const b = blocks.get(id);
+    if (!b || b.node.anchored || b.cap < 1 || k === MAX_DOTS) continue;
+    const s = sizeOf(id);
+    const p = b.obj.position;
+    dots.setMatrixAt(k++, dotMatrix.makeTranslation(p.x + s.w / 2 - 0.04, p.y + s.h / 2 - 0.04, p.z + 0.03));
+  }
+  dots.count = k;
+  dots.instanceMatrix.needsUpdate = true;
+}
+
 function layoutPages() {
   const count = doc.pages.length;
   // Pilha: só as páginas no layout contam (as da prateleira/soltas não deixam buraco). A da frente é a ativa.
@@ -504,6 +536,7 @@ export function tick() {
     placeCard(b.card);
   }
   if (tetherPos && tetherCol) tetherPos.needsUpdate = tetherCol.needsUpdate = true;
+  markMismatch();
   if (flash > 0 && !drag.snap) {
     flash = Math.max(0, flash - 0.06);
     snapMark.material.opacity = flash;

@@ -236,6 +236,13 @@ export function applySpatialOrder(doc: Doc, id: string, posOf: PosOf): Result {
   return { select: [id], msg: 'Ordem do texto atualizada pela posição espacial.' };
 }
 
+/** Irmãos do nó fora do lugar que applySpatialOrder lhes daria (vazio = a ordem já coincide). */
+export function spatialMismatch(doc: Doc, id: string, posOf: PosOf): string[] {
+  const sibs = siblingsOf(doc, id);
+  const sorted = [...sibs].sort((a, b) => spatialCompare(posOf(a), posOf(b)));
+  return sibs.filter((s, i) => sorted[i] !== s);
+}
+
 /** Une blocos visíveis arbitrários (ordem espacial) num novo bloco, no lugar do primeiro. */
 export function merge(doc: Doc, ids: string[], posOf: PosOf): Result {
   if (ids.length < 2) return { error: 'Use Shift + Clique para selecionar 2 ou mais blocos.' };

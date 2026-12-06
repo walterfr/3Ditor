@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 import { parseSave, serialize } from '../store/persistence';
@@ -96,9 +96,12 @@ describe('árvore sem perdas', () => {
     const words = ok(split(doc, p, origin)) && doc.nodes[p].children!; // período único → direto em palavras
     expect(doc.nodes[words[0]].level).toBe('word');
     const w1 = words[0];
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual([]);
     doc.nodes[words[2]].pos = vec(-10, 0, 0); // "três." para a esquerda
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual(words); // as 3 mudam de lugar
     ok(applySpatialOrder(doc, w1, posFrom(doc)));
     expect(fullText(doc, p)).toBe('três. um dois');
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual([]); // aplicada: nada pendente
   });
 
   it('unir usa a ordem espacial e entra no lugar do primeiro', () => {

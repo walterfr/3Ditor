@@ -1,7 +1,7 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS, type Level } from '../model/levels';
 import { LAYERS, SNAP_BAND, snapSize } from '../model/layers';
-import { fullText, siblingsOf, type Doc } from '../model/doc';
+import { fullText, type Doc } from '../model/doc';
 import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
@@ -269,7 +269,6 @@ export function renderHud(doc: Doc, view: View) {
   $('btn-collapse').disabled = !first?.parent;
   $('btn-expand').disabled = !first?.collapsed;
   $('btn-merge').disabled = sel.length < 2;
-  $('btn-spatial-order').disabled = !first || siblingsOf(doc, first.id).length < 2;
   $('btn-edit-block').disabled = sel.length !== 1 || !!first?.collapsed;
   $('btn-delete-block').disabled = sel.length === 0;
 
@@ -295,6 +294,11 @@ function renderFlow() {
   const btn = $('btn-repaginate');
   btn.disabled = !o || o.keep < 1 || o.keep >= p.children.length;
   btn.style.color = btn.style.borderColor = btn.disabled ? '' : '#f59e0b';
+  // Ordem espacial pendente: contador = irmãos fora do lugar; sem diferença, apagado.
+  const n = flowInfo.mismatch.length;
+  $('btn-spatial-order').disabled = !n;
+  $('spatial-count').textContent = String(n);
+  $('spatial-count').classList.toggle('hidden', !n);
 }
 
 /** Sliders mostram o destino do bloco (ou o mesh, durante o arraste). */
