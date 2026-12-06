@@ -105,7 +105,7 @@
   </div>
 
   <!-- Inspetor Espacial (Direita) -->
-  <aside id="inspector-panel" class="fixed top-20 right-3 z-20 w-64 glass-panel rounded-2xl p-3.5 transition-all duration-200">
+  <aside id="inspector-panel" class="fixed right-3 z-20 w-64 glass-panel rounded-2xl p-3.5 transition-all duration-200 overflow-y-auto" style="top: var(--hdr, 5rem); max-height: calc(100vh - var(--hdr, 5rem) - 7rem)">
     <div class="flex items-center justify-between mb-2.5">
       <div class="flex items-center gap-2">
         <span class="text-xs font-semibold tracking-wide uppercase opacity-75">Inspetor Espacial</span>
@@ -314,7 +314,7 @@
   </div>
 
   <!-- Toast de Notificação -->
-  <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300"></div>
+  <div id="toast" style="top: var(--hdr, 5rem)" class="fixed left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300"></div>
   <script type="module" src="/src/main.ts"></script>
   <div id="drop-overlay" class="fixed inset-4 z-50 rounded-2xl border-2 border-dashed border-sky-400 bg-sky-400/10 flex-col items-center justify-center gap-2 pointer-events-none" style="display: none">
     <div class="text-xl font-bold text-sky-300">Solte para importar</div>
