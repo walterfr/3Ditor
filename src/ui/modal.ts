@@ -1,6 +1,6 @@
 // Modal: novo bloco / nova página / editar texto. E edição rápida no próprio bloco (Enter/F2).
 import * as THREE from 'three';
-import { actions, store } from '../app';
+import { actions, store, toast } from '../app';
 import { camera } from '../scene/setup';
 import { blocks } from '../scene/view';
 
@@ -43,6 +43,7 @@ export function editInline() {
   const [id] = store.view.selection;
   const b = id && blocks.get(id);
   if (!b || store.view.selection.length !== 1) return;
+  if (store.doc.nodes[id].collapsed) return toast('Família recolhida: ▸ Expandir para editar as peças, ou Reagrupar (fixar).');
   const { w, h } = b.card.size;
   const k = b.obj.scale.x;
   const corner = (dx: number, dy: number) => {

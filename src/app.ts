@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, createDoc, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, collapse, createDoc, expand, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -46,6 +46,9 @@ export const actions = {
   select: (ids: string[]) => store.setView({ selection: ids }),
   split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id))); },
   regroup: () => { const [id] = sel(); if (id) run((d) => regroup(d, id)); },
+  /** Recolhe a família da peça selecionada (o pai reaparece; as peças ficam guardadas). */
+  collapse: () => { const [id] = sel(); const p = id && store.doc.nodes[id]?.parent; if (p) run((d) => collapse(d, p)); },
+  expand: () => { const [id] = sel(); if (id) run((d) => expand(d, id)); },
   merge: () => run((d) => merge(d, sel(), posOf)),
   spatialOrder: () => { const [id] = sel(); if (id) run((d) => applySpatialOrder(d, id, posOf)); },
   remove: () => { if (sel().length) run((d) => remove(d, sel())); },
@@ -81,7 +84,8 @@ export const actions = {
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
   },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
-  moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
+  /** `from` = onde os blocos estavam (família recolhida leva as peças pelo mesmo deslocamento). */
+  moveTo: (ids: string[], pos: (id: string) => Vec3, from: (id: string) => Vec3 = posOf) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos, from)); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
   place: (ids: string[], drop: Drop) => {
     const order = visibleIds(store.doc);

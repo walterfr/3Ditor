@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, createDoc, fullText, importText, joinLines, parseText, merge, paginate, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
+import { parseSave, serialize } from '../store/persistence';
+import { DEFAULT_VIEW } from '../store/store';
 
 const ok = (r: Result) => { if ('error' in r) throw new Error(r.error); return r.select; };
 const origin = vec();
@@ -150,6 +152,79 @@ describe('árvore sem perdas', () => {
     const long = 'x'.repeat(300); // ~9 linhas estimadas
     expect(paginate([long, long, long, 'curto']).map((p) => p.length)).toEqual([2, 2]);
     expect(paginate(['a'])).toEqual([['a']]);
+  });
+});
+
+describe('recolher / expandir família', () => {
+  /** Parágrafo → períodos; 1º período → palavras (família aninhada), uma peça movida e outra editada. */
+  function family() {
+    const doc = createDoc();
+    const [p] = doc.pages[0].children;
+    split(doc, p, origin);
+    const [s1] = doc.nodes[p].children!;
+    split(doc, s1, origin);
+    const [w0, w1] = doc.nodes[s1].children!;
+    doc.nodes[w0].pos = vec(9, 8, 7);
+    ok(editText(doc, w1, 'sempre,'));
+    return { doc, p, s1 };
+  }
+
+  it('recolher → expandir devolve as mesmas peças nos mesmos lugares; o texto não muda', () => {
+    const { doc, p, s1 } = family();
+    const ids = visibleIds(doc);
+    const pos = ids.map((id) => ({ ...doc.nodes[id].pos }));
+    const md = toMarkdown(doc);
+
+    expect(ok(collapse(doc, p))).toEqual([p]);
+    expect(pieceCount(doc, p)).toBe(ids.length - 5); // fora: os outros 5 parágrafos do documento
+    expect(visibleIds(doc)).toContain(p);
+    expect(visibleIds(doc)).not.toContain(s1);
+    expect(toMarkdown(doc)).toBe(md);
+    expect(fullText(doc, p)).toContain('sempre,');
+    expect('error' in collapse(doc, p)).toBe(true);
+
+    ok(expand(doc, p));
+    expect(visibleIds(doc)).toEqual(ids);
+    expect(ids.map((id) => doc.nodes[id].pos)).toEqual(pos);
+    expect(toMarkdown(doc)).toBe(md);
+    expect('error' in expand(doc, p)).toBe(true);
+  });
+
+  it('mover o bloco recolhido leva as peças junto; quebrar expande; editar recusa; reagrupar fixa', () => {
+    const { doc, p, s1 } = family();
+    ok(collapse(doc, s1));
+    const w0 = doc.nodes[s1].children![0];
+    const old = { ...doc.nodes[s1].pos }; // s1 é solto: o deslocamento sai de pos
+    ok(moveTo(doc, [s1], () => vec(old.x + 1, old.y + 2, old.z + 3)));
+    expect(doc.nodes[w0].pos).toEqual(vec(10, 10, 10));
+    ok(collapse(doc, p)); // p está ancorado: a posição antiga vem de `from`
+    ok(moveTo(doc, [p], () => vec(5, 5, 5), () => vec(4, 4, 4)));
+    expect(doc.nodes[w0].pos).toEqual(vec(11, 11, 11));
+    ok(expand(doc, p));
+
+    expect('error' in editText(doc, s1, 'x')).toBe(true);
+    ok(split(doc, s1, origin)); // quebrar um recolhido = expandir
+    expect(doc.nodes[s1].collapsed).toBeUndefined();
+    ok(collapse(doc, p));
+    const md = toMarkdown(doc);
+    ok(regroup(doc, p)); // fixar: apaga as peças
+    expect(doc.nodes[p]).toMatchObject({ children: null, text: fullText(doc, p) });
+    expect(doc.nodes[p].collapsed).toBeUndefined();
+    expect(doc.nodes[s1]).toBeUndefined();
+    expect(toMarkdown(doc)).toBe(md);
+  });
+
+  it('salvar e abrir mantém a família recolhida; arquivo antigo (sem o campo) abre', () => {
+    const { doc, p } = family();
+    ok(collapse(doc, p));
+    const back = parseSave(serialize(doc, DEFAULT_VIEW)).doc;
+    expect(back).toEqual(doc);
+    expect(visibleIds(back)).toEqual(visibleIds(doc));
+    ok(expand(back, p));
+    expect(parseSave(serialize(back, DEFAULT_VIEW)).doc.nodes[p].collapsed).toBeUndefined();
+    const leaf = doc.pages[0].children[1];
+    doc.nodes[leaf].collapsed = true; // folha recolhida = arquivo inválido
+    expect(() => parseSave(serialize(doc, DEFAULT_VIEW))).toThrow();
   });
 });
 

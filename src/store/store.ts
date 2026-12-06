@@ -1,4 +1,4 @@
-import type { Doc, Result } from '../model/doc';
+import { visibleIds, type Doc, type Result } from '../model/doc';
 import type { Level } from '../model/levels';
 
 export type Layout = 'stack' | 'side' | 'cascade';
@@ -78,7 +78,8 @@ export function createStore(doc: Doc, view: View = DEFAULT_VIEW) {
     const target = from.pop();
     if (!target) return false;
     to.push(store.doc);
-    setDoc(target, store.view.selection.filter((id) => target.nodes[id] && !target.nodes[id].children));
+    const visible = new Set(visibleIds(target));
+    setDoc(target, store.view.selection.filter((id) => visible.has(id)));
     return true;
   }
 

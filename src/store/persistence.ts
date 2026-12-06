@@ -35,7 +35,8 @@ export function parseSave(json: string): SaveFile {
     seen.add(id);
     const ok = n!.id === id && (n!.level as Level) in LEVELS && isStr(n!.text) && n!.parent === parent
       && n!.pageId === pageId && typeof n!.anchored === 'boolean' && isVec(n!.offset) && isVec(n!.pos)
-      && Number.isFinite(n!.scale) && (n!.children === null || (isIds(n!.children) && n!.children!.length > 0));
+      && Number.isFinite(n!.scale) && (n!.children === null || (isIds(n!.children) && n!.children!.length > 0))
+      && (n!.collapsed === undefined || (n!.collapsed === true && n!.children !== null)); // arquivo antigo: sem o campo
     if (!ok) fail(`nó ${id} malformado`);
     n!.children?.forEach((c) => visit(c, id, pageId));
   };

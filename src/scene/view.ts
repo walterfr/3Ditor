@@ -2,7 +2,7 @@
 // Posições "ao vivo" (arraste, sliders) mexem só no mesh e viram commit ao soltar.
 import * as THREE from 'three';
 import { LEVELS } from '../model/levels';
-import { spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
+import { fullText, pieceCount, spatialCompare, vec, visibleIds, type Doc, type TextNode, type Vec3 } from '../model/doc';
 import type { View } from '../store/store';
 import { camera, content, controls, renderer, scene, setGridTheme } from './setup';
 import { createPageTexture } from './textures';
@@ -82,8 +82,11 @@ export function sync(d: Doc, v: View) {
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
     bv.cap = v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
-    const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}`;
-    if (bv.key !== key) restyle(bv, key, sel.has(id));
+    // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
+    const text = (node.collapsed ? fullText(d, id) : node.text).trim();
+    const pieces = node.collapsed ? pieceCount(d, id) : 0;
+    const key = `${text}|${pieces}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}`;
+    if (bv.key !== key) restyle(bv, key, sel.has(id), text, pieces);
     // Sem escala própria (node.scale é ignorado): o tamanho na tela vem só da distância. Só a prateleira encolhe.
     bv.obj.scale.setScalar(node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1);
     targetOf(node, bv.target);
@@ -117,8 +120,8 @@ function spawnPos(node: TextNode): THREE.Vector3 {
   return targetOf(node, new THREE.Vector3());
 }
 
-function restyle(bv: BlockView, key: string, selected: boolean) {
-  updateCard(bv.card, bv.node.text.trim(), bv.node.level, selected, view.dark, view.frame, view.labels);
+function restyle(bv: BlockView, key: string, selected: boolean, text: string, pieces: number) {
+  updateCard(bv.card, text, bv.node.level, selected, view.dark, view.frame, view.labels, pieces);
   bv.key = key;
 }
 
@@ -489,13 +492,14 @@ export function flyTo(pos: Vec3, look: Vec3) {
   camTween = { pos: new THREE.Vector3(pos.x, pos.y, pos.z), look: new THREE.Vector3(look.x, look.y, look.z) };
 }
 
-/** Posição atual no mundo: do mesh (folha) ou centro dos descendentes visíveis (nó expandido). */
+/** Posição atual no mundo: do mesh (bloco visível) ou centro dos descendentes visíveis (nó expandido). */
 export function worldPos(d: Doc, id: string): Vec3 {
   const b = blocks.get(id);
   if (b) return toVec(b.obj.position);
-  const kids = d.nodes[id]?.children ?? [];
+  const n = d.nodes[id];
+  const kids = (!n?.collapsed && n?.children) || []; // recolhido sem mesh (dentro de outro recolhido): para aqui
   const ps = kids.map((k) => worldPos(d, k));
-  return ps.length ? vec(...(['x', 'y', 'z'] as const).map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as [number, number, number]) : vec();
+  return ps.length ? vec(...(['x', 'y', 'z'] as const).map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as [number, number, number]) : n ? { ...n.pos } : vec();
 }
 
 /** Página mais próxima e offset local (no plano da página) para ancorar. */

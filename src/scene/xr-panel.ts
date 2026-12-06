@@ -6,6 +6,7 @@ import { Text } from 'troika-three-text';
 import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
 import { scene } from './setup';
 import { LEVELS, type Level } from '../model/levels';
+import { fullText } from '../model/doc';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
 import type { PageView } from './view';
@@ -31,9 +32,15 @@ const filterIndex = () => FILTERS.findIndex((f) => f.looseOnly === store.view.lo
 /** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
 const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: () => string }[] = [
   { label: 'Quebrar', run: actions.split, enabled: () => { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; } },
-  { label: 'Reagrupar', run: actions.regroup, enabled: () => !!first()?.parent },
+  { label: 'Reagrupar (fixar)', run: actions.regroup, enabled: () => !!first()?.parent || !!first()?.collapsed },
+  {
+    label: 'Recolher',
+    run: () => (first()?.collapsed ? actions.expand() : actions.collapse()),
+    enabled: () => !!first()?.parent || !!first()?.collapsed,
+    text: () => (first()?.collapsed ? 'Expandir' : 'Recolher'),
+  },
   { label: 'Unir', run: actions.merge, enabled: () => sel().length >= 2 },
-  { label: 'Editar', run: startEdit, enabled: () => sel().length === 1 },
+  { label: 'Editar', run: startEdit, enabled: () => sel().length === 1 && !first()?.collapsed },
   { label: 'Excluir', run: actions.remove, enabled: () => sel().length > 0 },
   { label: 'Desfazer', run: actions.undo, enabled: () => store.canUndo },
   { label: 'Refazer', run: actions.redo, enabled: () => store.canRedo },
@@ -125,7 +132,7 @@ function refresh() {
     if (b.def.text) { b.text.text = b.def.text(); b.text.sync(); }
   }
   const f = first();
-  const s = editing ? `${input.value}|` : f ? f.text.trim() : 'Nada selecionado';
+  const s = editing ? `${input.value}|` : f ? fullText(store.doc, f.id).trim() : 'Nada selecionado';
   // ponytail: corta por caracteres (fonte proporcional); clipRect do troika se precisar de exatidão.
   status.text = s.length > 48 ? (editing ? `…${s.slice(-47)}` : `${s.slice(0, 47)}…`) : s;
   status.color = editing ? 0xfde047 : 0xcbd5e1;
@@ -222,7 +229,7 @@ let original = '';
  */
 export function startEdit(fresh = false) {
   const f = first();
-  if (!f && !fresh) return;
+  if ((!f || f.collapsed) && !fresh) return; // recolhido: o texto está nas peças (Expandir antes)
   creating = fresh;
   original = input.value = fresh ? '' : f!.text;
   editing = true;

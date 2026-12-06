@@ -1,6 +1,6 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS, type Level } from '../model/levels';
-import { siblingsOf, type Doc } from '../model/doc';
+import { fullText, siblingsOf, type Doc } from '../model/doc';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
@@ -155,6 +155,8 @@ export function initHud() {
 
   on('btn-split', actions.split);
   on('btn-regroup', actions.regroup);
+  on('btn-collapse', actions.collapse);
+  on('btn-expand', actions.expand);
   on('btn-merge', actions.merge);
   on('btn-spatial-order', actions.spatialOrder);
   on('btn-delete-block', actions.remove);
@@ -210,10 +212,12 @@ export function renderHud(doc: Doc, view: View) {
   const sel = view.selection;
   const first = sel[0] ? doc.nodes[sel[0]] : null;
   $('btn-split').disabled = !(sel.length === 1 && first && LEVELS[first.level].next);
-  $('btn-regroup').disabled = !first?.parent;
+  $('btn-regroup').disabled = !first?.parent && !first?.collapsed;
+  $('btn-collapse').disabled = !first?.parent;
+  $('btn-expand').disabled = !first?.collapsed;
   $('btn-merge').disabled = sel.length < 2;
   $('btn-spatial-order').disabled = !first || siblingsOf(doc, first.id).length < 2;
-  $('btn-edit-block').disabled = sel.length !== 1;
+  $('btn-edit-block').disabled = sel.length !== 1 || !!first?.collapsed;
   $('btn-delete-block').disabled = sel.length === 0;
 
   $('inspector-empty').classList.toggle('hidden', !!first);
@@ -225,7 +229,7 @@ export function renderHud(doc: Doc, view: View) {
   badge.style.color = cfg.color;
   badge.style.borderColor = cfg.color;
   $('insp-selection-count').textContent = sel.length > 1 ? `${sel.length} selecionados` : first.anchored ? 'Ancorado' : 'Flutuante';
-  $('insp-preview').textContent = first.text.trim();
+  $('insp-preview').textContent = fullText(doc, first.id).trim();
   syncSliders();
 }
 

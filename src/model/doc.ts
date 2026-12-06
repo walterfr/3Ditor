@@ -1,6 +1,6 @@
 // Modelo do documento: árvore lógica sem perdas + estado espacial por nó.
 // - Ordem de leitura = ordem em `children` (página → raízes → filhos). Posição no espaço é só visual.
-// - Quebrar = expandir (o pai continua existindo); Reagrupar = recolher. Texto dos filhos concatenado === texto do pai.
+// - Quebrar = expandir (o pai continua existindo); Recolher guarda as peças; Reagrupar (fixar) as apaga. Texto dos filhos concatenado === texto do pai.
 // - Operações mutam um rascunho (o store clona antes) e devolvem Result.
 import { INITIAL_PAGES, LEVELS, type Level } from './levels';
 import { splitInto } from '../linguistics/segment';
@@ -13,6 +13,8 @@ export interface TextNode {
   text: string; // texto exato (com espaço final); em nós expandidos fica desatualizado — use fullText()
   parent: string | null;
   children: string[] | null; // null = folha visível
+  /** Família recolhida: o nó aparece inteiro (texto = fullText) e os filhos ficam guardados, com posições e edições. */
+  collapsed?: boolean;
   pageId: string; // página que contém a raiz deste nó
   anchored: boolean; // true: posição = página + offset; false: posição = pos (mundo)
   offset: Vec3;
@@ -64,11 +66,16 @@ export function visibleIds(doc: Doc): string[] {
   const out: string[] = [];
   const walk = (id: string) => {
     const n = doc.nodes[id];
-    if (n.children) n.children.forEach(walk);
+    if (n.children && !n.collapsed) n.children.forEach(walk);
     else out.push(id);
   };
   doc.pages.forEach((p) => p.children.forEach(walk));
   return out;
+}
+
+/** Peças visíveis que a família recolhida guarda (o que reaparece ao expandir). */
+export function pieceCount(doc: Doc, id: string): number {
+  return doc.nodes[id].children!.reduce((s, c) => s + (doc.nodes[c].children && !doc.nodes[c].collapsed ? pieceCount(doc, c) : 1), 0);
 }
 
 export function siblingsOf(doc: Doc, id: string): string[] {
@@ -113,6 +120,22 @@ function setTrailing(doc: Doc, id: string, ws: string) {
   n.text = n.text.replace(/\s*$/, ws);
 }
 
+/** Página do nó e de toda a família guardada nele (recolhida). */
+function setPage(doc: Doc, id: string, pageId: string) {
+  const n = doc.nodes[id];
+  n.pageId = pageId;
+  n.children?.forEach((c) => setPage(doc, c, pageId));
+}
+
+/** Peças soltas guardadas na família recolhida acompanham o deslocamento do bloco. */
+function shiftPieces(doc: Doc, id: string, d: Vec3) {
+  doc.nodes[id].children?.forEach((c) => {
+    const k = doc.nodes[c];
+    if (!k.anchored) k.pos = vec(k.pos.x + d.x, k.pos.y + d.y, k.pos.z + d.z);
+    shiftPieces(doc, c, d);
+  });
+}
+
 const centroid = (ps: Vec3[]): Vec3 =>
   vec(...(['x', 'y', 'z'] as const).map((k) => ps.reduce((s, p) => s + p[k], 0) / ps.length) as [number, number, number]);
 
@@ -120,6 +143,7 @@ const centroid = (ps: Vec3[]): Vec3 =>
 
 export function split(doc: Doc, id: string, origin: Vec3): Result {
   const n = doc.nodes[id];
+  if (n.collapsed) return expand(doc, id); // família guardada: quebrar = trazer as peças de volta
   if (!LEVELS[n.level].next) return { error: 'Nível mínimo atingido (Letra).' };
   // Desce níveis até haver ≥2 pedaços (período único → palavras; monossílabo → letras)
   let level: Level = n.level;
@@ -145,15 +169,35 @@ export function split(doc: Doc, id: string, origin: Vec3): Result {
   return { select: [n.children[0]], msg: `Quebrado em ${pieces.length} ${LEVELS[next].label.toLowerCase()}(s).` };
 }
 
-/** Reagrupa a família do nó: o pai volta a ser um bloco único com o texto atual dos filhos. */
+/**
+ * Reagrupa (fixa) a família do nó: o pai volta a ser um bloco único com o texto atual dos filhos, e as
+ * peças são apagadas. Num bloco recolhido, fixa a família dele.
+ */
 export function regroup(doc: Doc, id: string): Result {
-  const parentId = doc.nodes[id].parent;
+  const parentId = doc.nodes[id].collapsed ? id : doc.nodes[id].parent;
   if (!parentId) return { error: 'Este bloco não pertence a uma família quebrada.' };
   const p = doc.nodes[parentId];
   p.text = fullText(doc, parentId);
   p.children!.forEach((c) => deleteSubtree(doc, c));
   p.children = null;
+  delete p.collapsed;
   return { select: [parentId], msg: `Família reagrupada como ${LEVELS[p.level].label}.` };
+}
+
+/** Recolhe a família `id` (o pai): ele volta a aparecer inteiro; as peças ficam guardadas onde estão. */
+export function collapse(doc: Doc, id: string): Result {
+  const n = doc.nodes[id];
+  if (!n?.children || n.collapsed) return { error: 'Este bloco não pertence a uma família quebrada.' };
+  n.collapsed = true;
+  return { select: [id], msg: `Família recolhida (${pieceCount(doc, id)} peças). ▸ Expandir traz as peças de volta.` };
+}
+
+/** Expande a família recolhida: as peças voltam exatamente onde estavam. */
+export function expand(doc: Doc, id: string): Result {
+  const n = doc.nodes[id];
+  if (!n?.collapsed) return { error: 'Esta família não está recolhida.' };
+  delete n.collapsed;
+  return { select: [], msg: `Família expandida (${pieceCount(doc, id)} peças).` };
 }
 
 /**
@@ -193,7 +237,8 @@ export function merge(doc: Doc, ids: string[], posOf: PosOf): Result {
   const nodes = order.map((id) => doc.nodes[id]);
   const subWord = nodes.every((n) => n.level === 'syllable' || n.level === 'letter');
   const text = nodes
-    .map((n, i) => (i < nodes.length - 1 && !subWord && !/\s$/.test(n.text) ? n.text + ' ' : n.text))
+    .map((n) => fullText(doc, n.id)) // família recolhida entra com o texto atual das peças
+    .map((t, i) => (i < nodes.length - 1 && !subWord && !/\s$/.test(t) ? t + ' ' : t))
     .join('');
   const level: Level = subWord ? 'word' : nodes.some((n) => n.level === 'paragraph') ? 'paragraph' : 'sentence';
 
@@ -213,13 +258,21 @@ export function remove(doc: Doc, ids: string[]): Result {
 
 export function editText(doc: Doc, id: string, text: string): Result {
   const n = doc.nodes[id];
+  if (n.collapsed) return { error: 'Família recolhida: ▸ Expandir para editar as peças, ou Reagrupar (fixar).' };
   if (!text.trim()) return { error: 'Digite algum texto antes de confirmar.' };
   n.text = text.trim() + trailingWs(n.text);
   return { select: [id], msg: 'Texto atualizado.' };
 }
 
-export function moveTo(doc: Doc, ids: string[], pos: (id: string) => Vec3): Result {
-  ids.forEach((id) => Object.assign(doc.nodes[id], { anchored: false, pos: pos(id) }));
+/** `from` = posição atual de quem está ancorado (o doc não sabe onde o fluxo da página o pôs). */
+export function moveTo(doc: Doc, ids: string[], pos: (id: string) => Vec3, from?: PosOf): Result {
+  ids.forEach((id) => {
+    const n = doc.nodes[id];
+    const to = pos(id);
+    const old = n.anchored ? from?.(id) : n.pos;
+    if (n.collapsed && old) shiftPieces(doc, id, vec(to.x - old.x, to.y - old.y, to.z - old.z));
+    Object.assign(n, { anchored: false, pos: to });
+  });
   return { select: ids };
 }
 
@@ -259,7 +312,7 @@ export function anchor(doc: Doc, id: string, pageId: string, offset: Vec3): Resu
   if (moved) {
     detach(doc, id);
     n.parent = null;
-    n.pageId = pageId;
+    setPage(doc, id, pageId);
     page.children.push(id);
   }
   Object.assign(n, { anchored: true, offset });
@@ -279,7 +332,8 @@ export function place(doc: Doc, ids: string[], pageId: string, ref: string | nul
     const r = ref ? doc.nodes[ref] : null;
     const sibs = r ? siblingsOf(doc, r.id) : page.children;
     sibs.splice(r ? sibs.indexOf(r.id) + (side === 'after' ? 1 : 0) : sibs.length, 0, id);
-    Object.assign(n, { parent: r ? r.parent : null, pageId, anchored: true });
+    Object.assign(n, { parent: r ? r.parent : null, anchored: true });
+    setPage(doc, id, pageId);
     spaceOut(doc, sibs, sibs.indexOf(id));
     [ref, side] = [id, 'after']; // os seguintes vêm logo depois deste
   }

@@ -247,7 +247,7 @@ export function release(discard = false) {
   if (snap?.hit) actions.snap(ids, snap.id, snap.side); // colidiu com irmã: vence até o gesto de excluir
   else if (discard) { actions.select(ids); actions.remove(); }
   else if (drop) actions.place(ids, drop);
-  else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }));
+  else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }), (s) => starts.get(s) ?? posOf(s));
 }
 
 addEventListener('wheel', (e) => {
