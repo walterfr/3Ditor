@@ -6,6 +6,7 @@ import { actions, posOf, store } from '../app';
 import { snapZ, syncSliders } from '../ui/hud';
 import { LEVELS } from '../model/levels';
 import { editInline } from '../ui/modal';
+import type { TextNode } from '../model/doc';
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
@@ -195,13 +196,68 @@ function releasePage() {
   actions.movePage(id, at.x < pageDrag.start.x ? 'shelf' : { pos: { x: at.x, y: at.y, z: at.z } }, pageDrag.keepText, where);
 }
 
+// ---------- seleção por região (PC): Alt + arrastar no vazio ----------
+// Pega os blocos cujo centro projetado cai no retângulo. Depois de começar: Shift mantido soma à seleção,
+// Alt mantido tira (sem nenhum = seleção nova). Fantasmas, filtrados e fora do Microscópio ficam de fora.
+
+const region = { on: false, x: 0, y: 0, base: [] as string[], result: [] as string[] };
+const regionLayer = document.getElementById('region-layer')!;
+
+/** Na pilha, o texto ancorado das páginas de trás (visto através da da frente) não entra. */
+const behind = (n: TextNode) => store.view.layout === 'stack' && n.anchored && n.pageId !== store.doc.pages[store.view.activePage]?.id
+  && !store.doc.pages.find((p) => p.id === n.pageId)?.pose;
+
+function startRegion(e: PointerEvent) {
+  Object.assign(region, { on: true, x: e.clientX, y: e.clientY, base: [...store.view.selection], result: [...store.view.selection] });
+  controls.enabled = false;
+  regionLayer.style.display = 'block';
+  moveRegion(e);
+}
+
+function moveRegion(e: PointerEvent) {
+  const [l, t] = [Math.min(region.x, e.clientX), Math.min(region.y, e.clientY)];
+  const [w, h] = [Math.abs(e.clientX - region.x), Math.abs(e.clientY - region.y)];
+  const toScreen = (v: THREE.Vector3) => { v.project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; };
+  const inside: { id: string; rect: number[] }[] = [];
+  for (const mesh of hitTargets()) {
+    const b = blocks.get(mesh.userData.id)!;
+    if (behind(b.node)) continue;
+    const [cx, cy] = toScreen(b.obj.getWorldPosition(new THREE.Vector3()));
+    if (cx < l || cx > l + w || cy < t || cy > t + h) continue;
+    const { w: bw, h: bh } = b.card.size;
+    const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => toScreen(b.obj.localToWorld(new THREE.Vector3((sx * bw) / 2, (sy * bh) / 2, 0))));
+    const xs = corners.map((c) => c[0]), ys = corners.map((c) => c[1]);
+    inside.push({ id: mesh.userData.id, rect: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)] });
+  }
+  const ids = inside.map((i) => i.id);
+  const remove = !e.shiftKey && e.altKey;
+  region.result = e.shiftKey ? [...new Set([...region.base, ...ids])] : remove ? region.base.filter((s) => !ids.includes(s)) : ids;
+  // Prévia: azul = entra na seleção; vermelho = sai (Alt mantido).
+  const outline = ([x0, y0, x1, y1]: number[], color: string) => `<div style="position:absolute;left:${x0 - 3}px;top:${y0 - 3}px;width:${x1 - x0 + 6}px;height:${y1 - y0 + 6}px;border:2px solid ${color};border-radius:8px"></div>`;
+  regionLayer.innerHTML = `<div style="position:absolute;left:${l}px;top:${t}px;width:${w}px;height:${h}px;border:1.5px dashed ${remove ? '#f87171' : '#38bdf8'};background:${remove ? 'rgba(248,113,113,0.08)' : 'rgba(56,189,248,0.08)'}"></div>`
+    + inside.filter((i) => !remove || region.base.includes(i.id)).map((i) => outline(i.rect, remove ? '#f87171' : '#38bdf8')).join('')
+    + `<div style="position:absolute;left:${l + w + 8}px;top:${t}px" class="glass-panel rounded-lg px-2 py-0.5 text-[11px] font-semibold">▭ ${region.result.length} selecionado${region.result.length === 1 ? '' : 's'}</div>`;
+}
+
+/** Fecha o retângulo; `apply` = grava a seleção (Esc cancela sem mudar nada). */
+function endRegion(apply: boolean) {
+  region.on = false;
+  regionLayer.style.display = 'none';
+  regionLayer.innerHTML = '';
+  controls.enabled = true;
+  if (apply) actions.select(region.result);
+}
+
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
-  grab(aim(e), e.shiftKey, e.altKey);
+  const ray = aim(e);
+  if (e.altKey && !blockAt(ray) && (store.view.microscope || !pageHandleAt(ray))) return startRegion(e);
+  grab(ray, e.shiftKey, e.altKey);
   startY = e.clientY;
 });
 
 addEventListener('pointermove', (e) => {
+  if (region.on) return moveRegion(e);
   if (pageDrag.id) return dragTo(aim(e));
   const b = drag.id && blocks.get(drag.id);
   if (!b) { hover.id = e.target === renderer.domElement ? blockAt(aim(e)) : null; return; }
@@ -225,6 +281,7 @@ function follow(lead: THREE.Vector3) {
 }
 
 addEventListener('pointerup', (e) => {
+  if (region.on) return endRegion(true);
   // Ímã das 3 camadas no Z do arraste (Alt = livre); os demais blocos seguem o mesmo deslocamento.
   const b = zMoved && !e.altKey && drag.id && blocks.get(drag.id);
   if (b) {
@@ -282,7 +339,8 @@ addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const hasSel = store.view.selection.length > 0;
 
-  if (e.key === 'Escape' && store.view.microscope) actions.exitMicroscope();
+  if (e.key === 'Escape' && region.on) endRegion(false);
+  else if (e.key === 'Escape' && store.view.microscope) actions.exitMicroscope();
   else if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? actions.redo() : actions.undo(); }
   else if (mod && e.code === 'KeyY') { e.preventDefault(); actions.redo(); }
   else if (mod) return;

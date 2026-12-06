@@ -1,13 +1,14 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS, type Level } from '../model/levels';
 import { LAYERS, SNAP_BAND, snapSize } from '../model/layers';
-import { fullText, siblingsOf, type Doc } from '../model/doc';
+import { fullText, type Doc } from '../model/doc';
 import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
-import { blocks, drag, flyTo, planeZ, preview } from '../scene/view';
+import { blocks, drag, flowInfo, flyTo, overflow, planeZ, preview } from '../scene/view';
 import { importPdf } from './pdf';
+import { renderer } from '../scene/setup';
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
 const on = (id: string, fn: (e: Event) => void, ev = 'click') => $(id).addEventListener(ev, fn);
@@ -80,6 +81,8 @@ export function initHud() {
   on('btn-prev-page', () => turn(-1));
   on('btn-next-page', () => turn(1));
   on('btn-reset-page', actions.resetPage);
+  on('btn-repaginate', actions.repaginate);
+  flowInfo.onChange = renderFlow;
 
   on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]], 'Ver Tudo'));
   on('btn-cam-reset', () => fly(CAMERA.stack, 'Resetar'));
@@ -267,7 +270,6 @@ export function renderHud(doc: Doc, view: View) {
   $('btn-collapse').disabled = !first?.parent;
   $('btn-expand').disabled = !first?.collapsed;
   $('btn-merge').disabled = sel.length < 2;
-  $('btn-spatial-order').disabled = !first || siblingsOf(doc, first.id).length < 2;
   $('btn-edit-block').disabled = sel.length !== 1 || !!first?.collapsed;
   $('btn-delete-block').disabled = sel.length === 0;
 
@@ -284,6 +286,30 @@ export function renderHud(doc: Doc, view: View) {
   $('insp-selection-count').textContent = sel.length > 1 ? `${sel.length} selecionados` : first.anchored ? 'Ancorado' : 'Flutuante';
   $('insp-preview').textContent = fullText(doc, shown.id).trim();
   syncSliders();
+}
+
+/** O que depende do fluxo das páginas (refeito no quadro seguinte a cada mudança). */
+function renderFlow() {
+  const p = store.doc.pages[store.view.activePage];
+  const o = p && overflow.get(p.id);
+  const btn = $('btn-repaginate');
+  btn.disabled = !o || o.keep < 1 || o.keep >= p.children.length;
+  btn.style.color = btn.style.borderColor = btn.disabled ? '' : '#f59e0b';
+  // Ordem espacial pendente: contador = irmãos fora do lugar; sem diferença, apagado.
+  const n = flowInfo.mismatch.length;
+  $('btn-spatial-order').disabled = !n;
+  $('spatial-count').textContent = String(n);
+  $('spatial-count').classList.toggle('hidden', !n);
+  // Encaixe em curso: ordem do texto em volta do ponto de entrada, peça nova em verde (no AR, só a prévia 3D).
+  const d = flowInfo.drop;
+  $('drop-strip').style.display = d && !renderer.xr.isPresenting ? 'block' : 'none';
+  if (!d) return;
+  const part = (t: string, cls: string) => Object.assign(document.createElement('span'), { textContent: `${t} `, className: cls });
+  $('drop-strip-text').replaceChildren(
+    ...[...(d.more[0] ? ['…'] : []), ...d.before].map((t) => part(t, 'opacity-70')),
+    ...d.moving.map((t) => part(t, 'px-1 rounded bg-emerald-500/25 text-emerald-300 font-semibold')),
+    ...[...d.after, ...(d.more[1] ? ['…'] : [])].map((t) => part(t, 'opacity-70')),
+  );
 }
 
 /** Sliders mostram o destino do bloco (ou o mesh, durante o arraste). */

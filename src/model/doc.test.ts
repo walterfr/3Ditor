@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, resetPage, restorePage, snapTo, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 import { parseSave, serialize } from '../store/persistence';
@@ -96,9 +96,12 @@ describe('árvore sem perdas', () => {
     const words = ok(split(doc, p, origin)) && doc.nodes[p].children!; // período único → direto em palavras
     expect(doc.nodes[words[0]].level).toBe('word');
     const w1 = words[0];
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual([]);
     doc.nodes[words[2]].pos = vec(-10, 0, 0); // "três." para a esquerda
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual(words); // as 3 mudam de lugar
     ok(applySpatialOrder(doc, w1, posFrom(doc)));
     expect(fullText(doc, p)).toBe('três. um dois');
+    expect(spatialMismatch(doc, w1, posFrom(doc))).toEqual([]); // aplicada: nada pendente
   });
 
   it('unir usa a ordem espacial e entra no lugar do primeiro', () => {
@@ -273,5 +276,44 @@ describe('importar texto', () => {
   it('texto de PDF/OCR: junta hífen de fim de linha; linhas do bloco viram um parágrafo', () => {
     expect(joinLines('Capítulo 1\n\nO trem saiu ce-\ndo. Ninguém na pla- \n  taforma acenou.\r\n \r\nAção — Brasil-\nÁfrica e anos 1990-\n2000.\n\n\n'))
       .toEqual(['Capítulo 1', 'O trem saiu cedo. Ninguém na plataforma acenou.', 'Ação — Brasil-África e anos 1990-2000.']);
+  });
+});
+
+describe('página cheia → repaginar', () => {
+  const titles = (doc: Doc) => doc.pages.map((p) => p.title);
+  it('sobra vai para "Título (2)" logo depois, em ordem; de novo empurra para dentro da (2); (2) cheia → (3)', () => {
+    const doc = createDoc();
+    const [p0] = doc.pages;
+    const before = toMarkdown(doc).replace(/\n\n---\n\n/g, '\n\n').replace(/^# .*\n\n/gm, '');
+    const ids = [...p0.children];
+    ok(repaginate(doc, p0.id, 1));
+    expect(titles(doc).slice(0, 2)).toEqual([p0.title, `${p0.title} (2)`]);
+    const cont = doc.pages[1];
+    expect(p0.children).toEqual(ids.slice(0, 1));
+    expect(cont.children).toEqual(ids.slice(1));
+    expect(cont.children.every((id) => doc.nodes[id].pageId === cont.id)).toBe(true);
+    // Texto inteiro na mesma ordem (só os títulos mudam).
+    expect(toMarkdown(doc).replace(/\n\n---\n\n/g, '\n\n').replace(/^# .*\n\n/gm, '')).toBe(before);
+    // (2) já existe: a sobra entra no começo dela; nenhuma página nova.
+    const n = doc.pages.length;
+    p0.children.push(...cont.children.splice(0, 1));
+    doc.nodes[p0.children[1]].pageId = p0.id;
+    ok(repaginate(doc, p0.id, 1));
+    expect(doc.pages.length).toBe(n);
+    expect(cont.children).toEqual(ids.slice(1));
+    // Cascata: a (2) cheia continua na (3).
+    cont.title = 'Notas (2)';
+    cont.children.unshift(...p0.children.splice(0));
+    cont.children.forEach((id) => (doc.nodes[id].pageId = cont.id));
+    ok(repaginate(doc, cont.id, 1));
+    expect(titles(doc)[2]).toBe('Notas (3)');
+    expect(doc.pages[2].children).toEqual(ids.slice(1));
+  });
+
+  it('página que cabe (ou bloco único) não repagina', () => {
+    const doc = createDoc();
+    const p = doc.pages[0];
+    expect('error' in repaginate(doc, p.id, p.children.length)).toBe(true);
+    expect('error' in repaginate(doc, p.id, 0)).toBe(true);
   });
 });

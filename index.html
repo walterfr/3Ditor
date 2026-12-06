@@ -42,6 +42,7 @@
         <span id="stack-page-indicator" class="text-[11px] font-medium px-1.5 opacity-85">Pág 1/3</span>
         <button id="btn-next-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Próxima Página">▶</button>
         <button id="btn-reset-page" class="glass-btn px-2 py-1 rounded-lg text-xs" title="Restaurar demonstração: volta esta página ao texto original (Ctrl+Z desfaz)">↺</button>
+        <button id="btn-repaginate" class="glass-btn px-2 py-1 rounded-lg text-xs font-medium" disabled title="Página cheia: move o que passa do fim da folha para a continuação “Título (2)”, logo depois (Ctrl+Z desfaz)">⤵ Repaginar</button>
       </div>
     </div>
 
@@ -208,6 +209,7 @@
     </button>
     <button id="btn-spatial-order" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Grava a disposição espacial da família como ordem do texto">
       <span>⇅ Aplicar Ordem Espacial</span>
+      <span id="spatial-count" class="hidden min-w-4 px-1 rounded-full text-[10px] font-bold text-slate-900" style="background: #f59e0b" title="Irmãos fora da ordem espacial"></span>
     </button>
     <div class="w-px h-5 bg-slate-400/20 mx-0.5 hidden sm:block"></div>
     <button id="btn-edit-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium" disabled title="Editar texto do bloco selecionado (edição rápida: Enter ou F2)">
@@ -216,6 +218,15 @@
     <button id="btn-delete-block" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium text-rose-400" disabled title="Remover bloco selecionado">
       ✕ Excluir
     </button>
+  </div>
+
+  <!-- Seleção por região: retângulo e prévia dos blocos (interaction.ts) -->
+  <div id="region-layer" class="fixed inset-0 z-30 pointer-events-none" style="display: none"></div>
+
+  <!-- Ordem ao soltar (encaixe em curso numa página; só PC — hud.ts) -->
+  <div id="drop-strip" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-xl px-3 py-2 w-max max-w-[min(40rem,90vw)] pointer-events-none" style="display: none">
+    <div class="text-[10px] font-semibold uppercase tracking-wide opacity-60">Ordem ao soltar</div>
+    <div id="drop-strip-text" class="text-xs leading-relaxed line-clamp-2"></div>
   </div>
 
   <!-- Card de Atalhos Rápidos (Inferior Esquerdo, Recolhível) -->
@@ -233,6 +244,7 @@
         <div><strong class="opacity-100">Shift + Arrastar / Scroll:</strong> Profundidade (Z)</div>
         <div><strong class="opacity-100">W/S ou Q/E:</strong> Empurrar / Puxar (Z)</div>
         <div><strong class="opacity-100">Shift + Clique:</strong> Multiseleção</div>
+        <div><strong class="opacity-100">Alt + Arrastar no vazio:</strong> Selecionar área (depois: Shift soma, Alt tira, Esc cancela)</div>
         <div><strong class="opacity-100">Ctrl+Z / Ctrl+Shift+Z:</strong> Desfazer / Refazer</div>
       </div>
     </div>

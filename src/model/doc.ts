@@ -236,6 +236,13 @@ export function applySpatialOrder(doc: Doc, id: string, posOf: PosOf): Result {
   return { select: [id], msg: 'Ordem do texto atualizada pela posição espacial.' };
 }
 
+/** Irmãos do nó fora do lugar que applySpatialOrder lhes daria (vazio = a ordem já coincide). */
+export function spatialMismatch(doc: Doc, id: string, posOf: PosOf): string[] {
+  const sibs = siblingsOf(doc, id);
+  const sorted = [...sibs].sort((a, b) => spatialCompare(posOf(a), posOf(b)));
+  return sibs.filter((s, i) => sorted[i] !== s);
+}
+
 /** Une blocos visíveis arbitrários (ordem espacial) num novo bloco, no lugar do primeiro. */
 export function merge(doc: Doc, ids: string[], posOf: PosOf): Result {
   if (ids.length < 2) return { error: 'Use Shift + Clique para selecionar 2 ou mais blocos.' };
@@ -435,6 +442,24 @@ export function importSections(doc: Doc, sections: { title: string | null; paras
   return { select: [], msg: `"${name}": ${plural(pages, 'página', 'páginas')}, ${plural(paras, 'parágrafo', 'parágrafos')} importados. Ctrl+Z desfaz.` };
 }
 
+/**
+ * Página cheia: os blocos dela a partir do `fits`-ésimo (ordem do texto) vão para o começo da continuação
+ * "Título (2)" ("(3)" se esta já é a 2…), criada logo depois se ainda não existir. A ordem do texto não muda.
+ */
+export function repaginate(doc: Doc, pageId: string, fits: number): Result {
+  const i = doc.pages.findIndex((p) => p.id === pageId);
+  const page = doc.pages[i];
+  if (!page || fits < 1 || fits >= page.children.length) return { error: 'Nada a repaginar: a página não está cheia.' };
+  const m = page.title.match(/^(.*) \((\d+)\)$/);
+  const title = m ? `${m[1]} (${+m[2] + 1})` : `${page.title} (2)`;
+  const next = doc.pages.find((p) => p.title === title) ?? { id: uid(), title, children: [] };
+  if (!doc.pages.includes(next)) doc.pages.splice(i + 1, 0, next);
+  const moved = page.children.splice(fits);
+  moved.forEach((id) => setPage(doc, id, next.id));
+  next.children.unshift(...moved);
+  return { select: [], msg: `${plural(moved.length, 'bloco foi', 'blocos foram')} para "${title}". Ctrl+Z desfaz.` };
+}
+
 /** Volta uma página da demonstração (reconhecida pelo título) aos parágrafos originais. */
 export function resetPage(doc: Doc, pageIndex: number): Result {
   const page = doc.pages[pageIndex];
@@ -448,7 +473,7 @@ export function resetPage(doc: Doc, pageIndex: number): Result {
 }
 
 // ponytail: altura estimada por contagem de caracteres (~46 por linha no cartão de parágrafo), não pelo
-// texto renderizado. Encher a página depois (encaixes) não repagina; ajustar se precisar.
+// texto renderizado. Encher a página depois (encaixes): ⤵ Repaginar (pelo fluxo real, ver view.ts).
 const PAGE_LINES = 20;
 const paraLines = (t: string) => Math.ceil(t.length / 46) + 2; // +2 ≈ rótulo, margens e espaço entre cartões
 
