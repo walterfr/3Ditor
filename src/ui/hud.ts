@@ -1,6 +1,7 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS } from '../model/levels';
 import { siblingsOf, type Doc } from '../model/doc';
+import { pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
@@ -22,8 +23,9 @@ const CAMERA: Record<Layout, [[number, number, number], [number, number, number]
 const D = CAMERA.stack[0][2];
 const zForSize = (id: string, s: number) => planeZ(id) + D * (1 - 1 / s);
 const sizeForZ = (id: string, z: number) => D / (D - (z - planeZ(id)));
-const fly = ([p, l]: [[number, number, number], [number, number, number]]) =>
-  flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] });
+const fly = ([p, l]: [[number, number, number], [number, number, number]], label: string) =>
+  flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] }, label);
+const LAYOUT_LABEL: Record<Layout, string> = { stack: 'Empilhadas', side: 'Lado a Lado', cascade: 'Cascata' };
 
 /** UTF-8; se não for UTF-8 válido, o arquivo veio de um editor antigo do Windows (acentos em windows-1252). */
 const decode = (buf: ArrayBuffer) => {
@@ -52,7 +54,7 @@ async function openFile(file: File) {
 
 export function initHud() {
   for (const mode of ['stack', 'side', 'cascade'] as const) {
-    on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode]); });
+    on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode], LAYOUT_LABEL[mode]); });
   }
   /** ◀ ▶: próxima/anterior página que está na pilha (pula as da prateleira e as soltas). */
   const turn = (d: number) => {
@@ -66,13 +68,13 @@ export function initHud() {
   on('btn-next-page', () => turn(1));
   on('btn-reset-page', actions.resetPage);
 
-  on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]]));
-  on('btn-cam-reset', () => fly(CAMERA.stack));
+  on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]], 'Ver Tudo'));
+  on('btn-cam-reset', () => fly(CAMERA.stack, 'Resetar'));
   on('btn-cam-focus', () => {
     const [id] = store.view.selection;
     if (!id) return toast('Selecione um bloco para focar.');
     const p = posOf(id);
-    flyTo({ x: p.x, y: p.y + 0.3, z: p.z + 5.2 }, p);
+    flyTo({ x: p.x, y: p.y + 0.3, z: p.z + 5.2 }, p, `Focar — ${pathOf(store.doc, id).at(-1)!.label}`);
   });
   on('btn-depth-focus', () => store.setView({ depthFocus: !store.view.depthFocus }));
   on('btn-theme-toggle', () => store.setView({ dark: !store.view.dark }));

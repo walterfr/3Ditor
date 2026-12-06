@@ -474,8 +474,26 @@ export function tick() {
 
 // ---------- consultas usadas por ações/UI ----------
 
-export function flyTo(pos: Vec3, look: Vec3) {
-  camTween = { pos: new THREE.Vector3(pos.x, pos.y, pos.z), look: new THREE.Vector3(look.x, look.y, look.z) };
+/** Histórico de câmera (PC): cada salto por flyTo vira parada; ◀ ▶ / Alt+←→ andam nele. Máx. 30, fora do arquivo. */
+export const camHistory = { stops: [] as { pos: Vec3; look: Vec3; label: string }[], at: -1, onChange: () => {} };
+
+export function flyTo(pos: Vec3, look: Vec3, label = '') {
+  const h = camHistory;
+  if (h.at < 0) h.stops = [{ pos: toVec(camera.position), look: toVec(controls.target), label: 'Início' }];
+  h.stops.length = Math.max(h.at, 0) + 1; // saltar depois de voltar descarta o "avançar"
+  h.stops.push({ pos, look, label });
+  if (h.stops.length > 30) h.stops.shift();
+  h.at = h.stops.length - 1;
+  camStep(0);
+}
+
+/** -1 volta, +1 avança, 0 = voa para a parada atual. */
+export function camStep(d: number) {
+  const s = camHistory.stops[camHistory.at + d];
+  if (!s) return;
+  camHistory.at += d;
+  camTween = { pos: new THREE.Vector3(s.pos.x, s.pos.y, s.pos.z), look: new THREE.Vector3(s.look.x, s.look.y, s.look.z) };
+  camHistory.onChange();
 }
 
 /** Posição atual no mundo: do mesh (folha) ou centro dos descendentes visíveis (nó expandido). */
