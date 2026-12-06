@@ -42,7 +42,7 @@ export function initDrawer() {
   $('btn-copy-md').addEventListener('click', () =>
     navigator.clipboard.writeText(toMarkdown(store.doc)).then(
       () => toast('Texto copiado para a área de transferência!'),
-      () => toast('Não foi possível copiar (permissão do navegador).'),
+      () => toast('Não foi possível copiar (permissão do navegador).', true),
     ));
   $('btn-download-md').addEventListener('click', () => {
     download('texto-espacial-ar.md', toMarkdown(store.doc), 'text/markdown');

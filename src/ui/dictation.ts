@@ -47,7 +47,7 @@ function toggle() {
   rec.onresult = (e) => {
     for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) insertDictation(e.results[i][0].transcript);
   };
-  rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') toast(`Ditado: ${e.error === 'not-allowed' ? 'microfone bloqueado' : e.error}.`); };
+  rec.onerror = (e) => { if (e.error !== 'no-speech' && e.error !== 'aborted') toast(`Ditado: ${e.error === 'not-allowed' ? 'microfone bloqueado' : e.error}.`, true); };
   rec.onend = () => { rec = null; setListening(false); };
   rec.start();
   setListening(true);

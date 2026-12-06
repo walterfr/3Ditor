@@ -6,7 +6,8 @@ import { content, renderer, setHelpersVisible } from './setup';
 import { cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
 import { belowPage, drag, pageView } from './view';
 import { panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
-import { actions, store } from '../app';
+import { actions, setToast3D, store } from '../app';
+import { forXR } from '../ui/avisos';
 
 /** Vibração no controle que agiu (mãos não têm: o chamado vira nada). */
 type Ctrl = THREE.XRTargetRaySpace & { userData: { src?: XRInputSource } };
@@ -77,6 +78,11 @@ export async function initXR() {
     setHelpersVisible(false);
     setPanelVisible(true);
     document.body.classList.add('xr');
+    // Todo aviso vira nota 3D (Ctrl+Z → B); erro também vibra os controles.
+    setToast3D((msg, err) => {
+      showNote(forXR(msg), err);
+      if (err) for (const c of controllers) buzz(c, 0.6, 60);
+    });
     btn.textContent = 'Sair do AR';
     session.addEventListener('end', () => {
       content.scale.setScalar(1);
@@ -84,6 +90,7 @@ export async function initXR() {
       setHelpersVisible(true);
       setPanelVisible(false);
       document.body.classList.remove('xr');
+      setToast3D(null);
       btn.textContent = 'Entrar em AR';
     });
   });

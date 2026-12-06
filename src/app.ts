@@ -14,7 +14,12 @@ const saved = STRESS ? null : loadLocal();
 export const store = createStore(saved?.doc ?? createDoc(), { ...DEFAULT_VIEW, ...saved?.prefs });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(msg: string) {
+let toast3D: ((msg: string, err: boolean) => void) | null = null;
+/** Em sessão XR o aviso vira nota 3D: xr.ts liga ao entrar e desliga (null) ao sair. */
+export const setToast3D = (f: typeof toast3D) => (toast3D = f);
+/** `err`: falha (no Quest sai em vermelho e vibra). */
+export function toast(msg: string, err = false) {
+  if (toast3D) return toast3D(msg, err);
   const el = document.getElementById('toast')!;
   el.textContent = msg;
   el.style.opacity = '1';
@@ -33,7 +38,7 @@ export function download(name: string, text: string, type: string) {
 
 function run(op: (d: Doc) => Result): Result {
   const r = store.commit(op);
-  if ('error' in r) toast(r.error);
+  if ('error' in r) toast(r.error, true);
   else if (r.msg) toast(r.msg);
   return r;
 }

@@ -112,7 +112,7 @@ export async function importPdf(file: File) {
 
     const first = store.doc.pages.length;
     const r = store.commit((d) => importSections(d, sections, file.name));
-    if ('error' in r) return toast(r.error);
+    if ('error' in r) return toast(r.error, true);
     store.setView({ activePage: first });
     const paras = sections.reduce((s, x) => s + x.paras.length, 0);
     toast(`✓ "${file.name}": ${n} ${n === 1 ? 'página' : 'páginas'}${ocrPages ? ` (${ocrPages} por OCR)` : ''}, ${paras} ${paras === 1 ? 'parágrafo' : 'parágrafos'} importados. Ctrl+Z desfaz.`);

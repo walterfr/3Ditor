@@ -31,7 +31,7 @@ render();
 renderer.setAnimationLoop(() => { xrFrame(); tick(); });
 
 if (STRESS) stress();
-else autosave(store, toast);
+else autosave(store, (m) => toast(m, true));
 
 /** ?stress: explode o documento inicial até letras e mede custo de GPU/quadros. Não salva nada. */
 async function stress() {

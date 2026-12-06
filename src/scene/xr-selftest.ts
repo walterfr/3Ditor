@@ -56,6 +56,8 @@ export async function runXRSelfTest(remote: Remote) {
 
     // Painel A: aponta para "Quebrar" com um parágrafo selecionado, depois "Desfazer".
     check('painel visível em AR', panelVisible());
+    toast('Projeto aberto. Ctrl+Z desfaz.');
+    check('aviso (toast) vira nota 3D no XR, Ctrl+Z → B', noteShown() === 'Projeto aberto. B desfaz.', noteShown());
     const para = [...blocks.keys()].find((k) => store.doc.nodes[k].level === 'paragraph');
     if (!para) throw new Error('nenhum parágrafo');
     actions.select([para]);

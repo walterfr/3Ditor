@@ -39,14 +39,14 @@ async function openFile(file: File) {
       store.setView({ ...prefs, activePage: 0 });
       toast(`Projeto "${file.name}" aberto. Ctrl+Z desfaz.`);
     } catch (err) {
-      toast((err as Error).message);
+      toast((err as Error).message, true);
     }
   } else if (/\.(txt|text|md|markdown)$/i.test(file.name) || file.type.startsWith('text/')) {
     actions.importText(decode(await file.arrayBuffer()), file.name);
   } else if (/\.pdf$/i.test(file.name) || file.type === 'application/pdf') {
     await importPdf(file);
   } else {
-    toast(`"${file.name}": formato não suportado (use .txt, .md, .pdf ou .json).`);
+    toast(`"${file.name}": formato não suportado (use .txt, .md, .pdf ou .json).`, true);
   }
 }
 

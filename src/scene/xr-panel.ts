@@ -10,6 +10,7 @@ import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
 import { setSound, soundOn } from '../ui/sound';
 import type { PageView } from './view';
+import { noteMs } from '../ui/avisos';
 
 const BTN_W = 0.1;
 const BTN_H = 0.045;
@@ -153,24 +154,35 @@ export function panelButtonPos(name: string) {
 }
 export const panelVisible = () => panel.visible;
 
-// Aviso 3D (no Quest o toast HTML não aparece): faixa acima do painel, some em 2 s. Fica visível
-// também no modo só gestos, quando o painel está escondido.
+// Aviso 3D (no Quest o toast HTML não aparece): faixa acima do painel, cresce para cima com o texto.
+// Cada aviso substitui o anterior; some em 2 s + 40 ms por letra (máx. 6 s). Erro = faixa vermelha.
+// Fica visível também no modo só gestos, quando o painel está escondido.
 const note = new THREE.Group();
 note.visible = false;
-note.add(new THREE.Mesh(roundedRect(PANEL_W, 0.05, 0.012), new THREE.MeshBasicMaterial({ color: 0x0f172a })));
+const noteMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+const noteBg = new THREE.Mesh(roundedRect(PANEL_W, 0.05, 0.012), noteMat);
+note.add(noteBg);
 const noteText = label('', FONT);
+noteText.maxWidth = PANEL_W - 2 * GAP;
+noteText.textAlign = 'center';
 note.add(noteText);
 scene.add(note);
 let noteTimer = 0;
-export function showNote(msg: string) {
+export function showNote(msg: string, err = false) {
   panel.updateMatrixWorld();
-  note.position.copy(panel.localToWorld(new THREE.Vector3(0, PANEL_H / 2 + 0.04, 0)));
+  note.position.copy(panel.localToWorld(new THREE.Vector3(0, PANEL_H / 2 + 0.015, 0))); // base da faixa
   note.quaternion.copy(panel.quaternion);
+  noteMat.color.set(err ? 0xb91c1c : 0x0f172a);
   noteText.text = msg;
-  noteText.sync();
+  noteText.sync(() => {
+    const b = noteText.textRenderInfo?.blockBounds;
+    const h = Math.max(0.05, b ? b[3] - b[1] + 0.024 : 0.05);
+    noteBg.scale.y = h / 0.05;
+    noteBg.position.y = noteText.position.y = h / 2;
+  });
   note.visible = true;
   clearTimeout(noteTimer);
-  noteTimer = window.setTimeout(() => (note.visible = false), 2000);
+  noteTimer = window.setTimeout(() => (note.visible = false), noteMs(msg));
 }
 export const noteShown = () => (note.visible ? noteText.text : '');
 
