@@ -43,7 +43,8 @@ let camTween: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
 const toVec = (v: THREE.Vector3): Vec3 => vec(v.x, v.y, v.z);
 const GHOST = 0.13; // opacidade do bloco escondido pelo filtro
-const MICRO_DIM = 0.15; // fora do Microscópio
+const MICRO_DIM = 0.05; // páginas fora do Microscópio
+const MICRO_HIDE = 0; // blocos fora do Microscópio somem (esmaecidos, o texto embolava atrás das peças)
 /** `id` é `root` ou está dentro da família dele. */
 const within = (d: Doc, id: string, root: string) => {
   for (let k: string | null = id; k; k = d.nodes[k].parent) if (k === root) return true;
@@ -91,7 +92,7 @@ export function sync(d: Doc, v: View) {
     const node = d.nodes[id];
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
-    bv.cap = v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : micro && !within(d, id, micro) ? MICRO_DIM : 1;
+    bv.cap = micro && !within(d, id, micro) ? MICRO_HIDE : v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
     // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
     const text = (node.collapsed ? fullText(d, id) : node.text).trim();
     const pieces = node.collapsed ? pieceCount(d, id) : 0;
@@ -476,7 +477,7 @@ export function tick() {
 
     const target = Math.min(b.cap, view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1);
     const opacity = b.card.opacity;
-    if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, THREE.MathUtils.lerp(opacity, target, 0.12));
+    if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, target ? THREE.MathUtils.lerp(opacity, target, 0.12) : 0); // escondido (Microscópio): some na hora
     placeCard(b.card);
   }
   if (tetherPos && tetherCol) tetherPos.needsUpdate = tetherCol.needsUpdate = true;
