@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
 import { blocks, clearSnap, drag, followPage, hitTargets, pageHandleAt, pageView, startTrail, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
-import { syncSliders } from '../ui/hud';
+import { snapZ, syncSliders } from '../ui/hud';
 import { editInline } from '../ui/modal';
 
 const raycaster = new THREE.Raycaster();
@@ -12,6 +12,8 @@ const plane = new THREE.Plane();
 const grabOffset = new THREE.Vector3();
 let startY = 0;
 let startZ = 0;
+/** Z mudado por Shift+arraste ou roda neste arraste (ao soltar, ímã nas camadas). */
+let zMoved = false;
 /** Posição inicial de cada bloco arrastado; os outros seguem o deslocamento do agarrado. */
 const starts = new Map<string, THREE.Vector3>();
 let last = { id: '', t: 0 };
@@ -71,6 +73,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   raycaster.ray.intersectPlane(plane, p);
   grabOffset.copy(mesh.position).sub(content.worldToLocal(p));
   startZ = mesh.position.z;
+  zMoved = false;
   startTrail();
 }
 
@@ -198,7 +201,7 @@ addEventListener('pointermove', (e) => {
     return;
   }
   b.obj.position.z = THREE.MathUtils.clamp(startZ + (startY - e.clientY) * 0.025, -14, 10);
-  drag.moved = true;
+  drag.moved = zMoved = true;
   follow(b.obj.position);
   syncSliders();
 });
@@ -211,7 +214,15 @@ function follow(lead: THREE.Vector3) {
   if (drag.snap?.impact) release(); // bateu forte numa irmã: reagrupa já, sem esperar soltar
 }
 
-addEventListener('pointerup', () => release());
+addEventListener('pointerup', (e) => {
+  // Ímã das 3 camadas no Z do arraste (Alt = livre); os demais blocos seguem o mesmo deslocamento.
+  const b = zMoved && !e.altKey && drag.id && blocks.get(drag.id);
+  if (b) {
+    const dz = snapZ(drag.id!, b.obj.position.z) - b.obj.position.z;
+    for (const s of drag.ids) { const o = blocks.get(s)?.obj; if (o) o.position.z += dz; }
+  }
+  release();
+});
 
 /** Desiste do arraste em curso: blocos voltam para onde estavam, sem commit. */
 export function cancelDrag() {
@@ -250,7 +261,7 @@ addEventListener('wheel', (e) => {
   e.preventDefault();
   b.obj.position.z = THREE.MathUtils.clamp(b.obj.position.z - e.deltaY * 0.004, -14, 10);
   startZ = b.obj.position.z;
-  drag.moved = true;
+  drag.moved = zMoved = true;
   follow(b.obj.position);
   syncSliders();
 }, { passive: false });
