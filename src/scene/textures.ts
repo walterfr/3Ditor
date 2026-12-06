@@ -2,7 +2,10 @@
 import * as THREE from 'three';
 import { renderer } from './setup';
 
-export function createPageTexture(title: string, dark: boolean) {
+const AMBER = '#f59e0b';
+
+/** `extra` > 0 = página cheia: borda âmbar, selo "⚠ página cheia (+N)" e linha tracejada no fim da folha. */
+export function createPageTexture(title: string, dark: boolean, extra = 0) {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 1280;
@@ -11,9 +14,34 @@ export function createPageTexture(title: string, dark: boolean) {
   ctx.roundRect(12, 12, 1000, 1256, 36);
   ctx.fillStyle = dark ? 'rgba(30, 41, 59, 0.34)' : 'rgba(255, 255, 255, 0.45)';
   ctx.fill();
-  ctx.lineWidth = 4;
-  ctx.strokeStyle = dark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(100, 116, 139, 0.28)';
+  ctx.lineWidth = extra ? 8 : 4;
+  ctx.strokeStyle = extra ? AMBER : dark ? 'rgba(148, 163, 184, 0.25)' : 'rgba(100, 116, 139, 0.28)';
   ctx.stroke();
+  if (extra) {
+    const badge = `⚠ página cheia (+${extra})`;
+    ctx.font = '700 24px Inter, sans-serif';
+    const w = ctx.measureText(badge).width + 32;
+    ctx.beginPath();
+    ctx.roundRect(976 - w, 38, w, 40, 20);
+    ctx.fillStyle = 'rgba(245, 158, 11, 0.18)';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = AMBER;
+    ctx.stroke();
+    ctx.fillStyle = AMBER;
+    ctx.fillText(badge, 992 - w, 66);
+    ctx.setLineDash([18, 12]);
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(40, 1240);
+    ctx.lineTo(984, 1240);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '600 22px Inter, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('fim da folha', 984, 1226);
+    ctx.textAlign = 'left';
+  }
   ctx.font = '600 26px Inter, sans-serif';
   ctx.fillStyle = dark ? 'rgba(226, 232, 240, 0.75)' : 'rgba(30, 41, 59, 0.78)';
   ctx.fillText(title, 48, 66);

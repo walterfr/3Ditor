@@ -70,14 +70,8 @@ export function sync(d: Doc, v: View) {
       pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler(), scale: 1 };
       pages.set(p.id, pv);
     }
-    const key = `${p.title}|${v.dark}`;
-    if (pv.key !== key) {
-      pv.mesh.material.map?.dispose();
-      pv.mesh.material.map = createPageTexture(p.title, v.dark);
-      pv.mesh.material.needsUpdate = true;
-      pv.key = key;
-    }
   }
+  paintPages();
   layoutPages();
   flowKey = ''; // doc/visão mudou → refaz o fluxo no próximo quadro
 
@@ -111,6 +105,20 @@ export function sync(d: Doc, v: View) {
     blocks.delete(id);
   }
   rebuildTethers();
+}
+
+/** Textura da página: título, tema e aviso de página cheia. */
+function paintPages() {
+  for (const p of doc.pages) {
+    const pv = pages.get(p.id)!;
+    const extra = overflow.get(p.id)?.extra ?? 0;
+    const key = `${p.title}|${view.dark}|${extra}`;
+    if (pv.key === key) continue;
+    pv.mesh.material.map?.dispose();
+    pv.mesh.material.map = createPageTexture(p.title, view.dark, extra);
+    pv.mesh.material.needsUpdate = true;
+    pv.key = key;
+  }
 }
 
 function createBlock(id: string, node: TextNode): BlockView {
@@ -180,7 +188,14 @@ function targetOf(node: TextNode, out: THREE.Vector3): THREE.Vector3 {
 
 // ---------- fluxo: ancorados se dispõem na página pela ordem do texto ----------
 
-const FLOW = { width: 5.8, top: 3.25, gap: 0.14, z: 0.15 };
+const FLOW = { width: 5.8, top: 3.25, gap: 0.14, z: 0.15, bottom: -3.75 }; // bottom = linha "fim da folha" (folha de altura 8; ver textures.ts)
+/**
+ * Página cheia (pelo fluxo real): `extra` = blocos que passam do fim da folha; `keep` = quantos blocos da
+ * página (ordem do texto) ficam nela no ⤵ Repaginar — a família do 1º que transborda vai inteira.
+ */
+export const overflow = new Map<string, { extra: number; keep: number }>();
+/** Avisado depois de cada refluxo: o HUD atualiza o que depende do fluxo. */
+export const flowInfo = { onChange: () => {} };
 
 /** Blocos no fluxo da página, em ordem de leitura (os que estão sendo arrastados saem). */
 function flowItems(pageId: string, order: string[]) {
@@ -199,18 +214,21 @@ function sizeOf(id: string) {
 /** Linhas centralizadas, quebrando pela largura da página. O encaixe em curso abre espaço (placeholder). */
 function layoutFlow() {
   flowPos.clear();
+  overflow.clear();
   const order = visibleIds(doc);
   for (const page of doc.pages) {
     const items: { id: string | null; w: number; h: number }[] = flowItems(page.id, order).map((id) => ({ id, ...sizeOf(id) }));
     if (drag.drop?.pageId === page.id) items.splice(drag.drop.index, 0, ...[...drag.ids].map((id) => ({ id: null, ...sizeOf(id) })));
     let y = FLOW.top;
     let row: typeof items = [];
+    const over: string[] = [];
     const rowW = () => row.reduce((s, it) => s + it.w, 0) + FLOW.gap * (row.length - 1);
     const flush = () => {
       const h = Math.max(...row.map((it) => it.h));
       let x = -rowW() / 2;
       for (const it of row) {
         if (it.id) flowPos.set(it.id, new THREE.Vector3(x + it.w / 2, y - h / 2, FLOW.z));
+        if (it.id && y - h < FLOW.bottom) over.push(it.id);
         x += it.w + FLOW.gap;
       }
       y -= h + FLOW.gap;
@@ -221,6 +239,9 @@ function layoutFlow() {
       row.push(it);
     }
     if (row.length) flush();
+    let root = over[0];
+    while (root && doc.nodes[root].parent) root = doc.nodes[root].parent!;
+    if (root) overflow.set(page.id, { extra: over.length, keep: page.children.indexOf(root) });
   }
 }
 
@@ -432,6 +453,8 @@ export function tick() {
   if (doc && key !== flowKey) {
     flowKey = key;
     layoutFlow();
+    paintPages();
+    flowInfo.onChange();
     for (const [id, b] of blocks) {
       if (!b.node.anchored || drag.ids.has(id)) continue;
       targetOf(b.node, b.target);

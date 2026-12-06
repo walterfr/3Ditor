@@ -1,11 +1,11 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, collapse, createDoc, expand, editText, merge, movePage, moveTo, place, regroup, remove, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, collapse, createDoc, expand, editText, merge, movePage, moveTo, place, regroup, remove, repaginate, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
 import { loadLocal } from './store/persistence';
-import { flyTo, nearestPage, worldPos, type Drop } from './scene/view';
+import { flyTo, nearestPage, overflow, worldPos, type Drop } from './scene/view';
 import { camera, controls } from './scene/setup';
 
 /** ?stress → documento novo, explodido até letras, sem salvar (ver main.ts). */
@@ -116,6 +116,12 @@ export const actions = {
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
   },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
+  /** Página da frente cheia: a sobra vai para a continuação "Título (2)" (um passo de Desfazer). */
+  repaginate: () => {
+    const p = store.doc.pages[store.view.activePage];
+    const o = p && overflow.get(p.id);
+    if (o) run((d) => repaginate(d, p.id, o.keep));
+  },
   /** `from` = onde os blocos estavam (família recolhida leva as peças pelo mesmo deslocamento). */
   moveTo: (ids: string[], pos: (id: string) => Vec3, from: (id: string) => Vec3 = posOf) => { if (ids.length) ok('mover', store.commit((d) => moveTo(d, ids, pos, from))); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */

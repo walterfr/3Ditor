@@ -6,7 +6,7 @@ import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
-import { blocks, drag, flyTo, planeZ, preview } from '../scene/view';
+import { blocks, drag, flowInfo, flyTo, overflow, planeZ, preview } from '../scene/view';
 import { importPdf } from './pdf';
 
 const $ = <T extends HTMLElement = HTMLButtonElement>(id: string) => document.getElementById(id) as T;
@@ -80,6 +80,8 @@ export function initHud() {
   on('btn-prev-page', () => turn(-1));
   on('btn-next-page', () => turn(1));
   on('btn-reset-page', actions.resetPage);
+  on('btn-repaginate', actions.repaginate);
+  flowInfo.onChange = renderFlow;
 
   on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]], 'Ver Tudo'));
   on('btn-cam-reset', () => fly(CAMERA.stack, 'Resetar'));
@@ -284,6 +286,15 @@ export function renderHud(doc: Doc, view: View) {
   $('insp-selection-count').textContent = sel.length > 1 ? `${sel.length} selecionados` : first.anchored ? 'Ancorado' : 'Flutuante';
   $('insp-preview').textContent = fullText(doc, shown.id).trim();
   syncSliders();
+}
+
+/** O que depende do fluxo das páginas (refeito no quadro seguinte a cada mudança). */
+function renderFlow() {
+  const p = store.doc.pages[store.view.activePage];
+  const o = p && overflow.get(p.id);
+  const btn = $('btn-repaginate');
+  btn.disabled = !o || o.keep < 1 || o.keep >= p.children.length;
+  btn.style.color = btn.style.borderColor = btn.disabled ? '' : '#f59e0b';
 }
 
 /** Sliders mostram o destino do bloco (ou o mesh, durante o arraste). */
