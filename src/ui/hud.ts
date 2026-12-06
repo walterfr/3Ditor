@@ -1,7 +1,7 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS } from '../model/levels';
-import { siblingsOf, type Doc } from '../model/doc';
-import { pathOf } from '../model/path';
+import { fullText, siblingsOf, type Doc } from '../model/doc';
+import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
@@ -193,13 +193,15 @@ export function renderHud(doc: Doc, view: View) {
   $('inspector-empty').classList.toggle('hidden', !!first);
   $('inspector-content').classList.toggle('hidden', !first);
   if (!first) return;
-  const cfg = LEVELS[first.level];
+  // Selo e prévia seguem o breadcrumb: ancestral selecionado (todas as folhas dele) mostra o nível dele.
+  const shown = doc.nodes[ownerOf(doc, sel) ?? ''] ?? first;
+  const cfg = LEVELS[shown.level];
   const badge = $('insp-level-badge');
   badge.textContent = cfg.label;
   badge.style.color = cfg.color;
   badge.style.borderColor = cfg.color;
   $('insp-selection-count').textContent = sel.length > 1 ? `${sel.length} selecionados` : first.anchored ? 'Ancorado' : 'Flutuante';
-  $('insp-preview').textContent = first.text.trim();
+  $('insp-preview').textContent = fullText(doc, shown.id).trim();
   syncSliders();
 }
 
