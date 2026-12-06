@@ -1,8 +1,8 @@
 // Z em 3 camadas por página: tamanho aparente do bloco visto da câmera padrão (1 = no papel).
 export const LAYERS = [
-  { label: 'Frente', size: 1.4 },
+  { label: 'Frente', size: 1.2 },
   { label: 'Papel', size: 1 },
-  { label: 'Fundo', size: 0.7 },
+  { label: 'Fundo', size: 0.85 },
 ] as const;
 
 /** Faixa do ímã em volta de cada camada (em tamanho). */
