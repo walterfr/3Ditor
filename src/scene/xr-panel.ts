@@ -8,6 +8,7 @@ import { scene } from './setup';
 import { LEVELS } from '../model/levels';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
+import { setSound, soundOn } from '../ui/sound';
 import type { PageView } from './view';
 
 const BTN_W = 0.1;
@@ -34,6 +35,7 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: 
     text: () => `Moldura ${FRAME_LABEL[store.view.frame][0]}`,
   },
   { label: 'Rótulos', run: () => store.setView({ labels: !store.view.labels }), enabled: () => true, text: () => `Rótulos ${store.view.labels ? 'On' : 'Off'}` },
+  { label: 'Som', run: () => { setSound(!soundOn()); refresh(); }, enabled: () => true, text: () => `Som: ${soundOn() ? 'ligado' : 'desligado'}` },
 ];
 const ROWS = Math.ceil(BUTTONS.length / COLS);
 const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
@@ -90,6 +92,8 @@ const buttons = BUTTONS.map((def, i) => {
   const row = Math.floor(i / COLS);
   mesh.position.set(-PANEL_W / 2 + GAP + BTN_W / 2 + col * (BTN_W + GAP), PANEL_H / 2 - 0.05 - GAP - BTN_H / 2 - row * (BTN_H + GAP), 0.001);
   const text = label(def.label, FONT);
+  text.maxWidth = BTN_W - 0.008; // rótulo longo (ex.: "Som: desligado") quebra em duas linhas
+  text.textAlign = 'center';
   mesh.add(text);
   panel.add(mesh);
   return { def, mesh, text, enabled: false };

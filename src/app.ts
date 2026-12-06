@@ -38,17 +38,22 @@ function run(op: (d: Doc) => Result): Result {
   return r;
 }
 
+/** Ação concluída. Som e tutorial escutam (o mesmo caminho para mouse e controle). */
+export type Done = 'mover' | 'encaixar' | 'quebrar' | 'reagrupar' | 'excluir' | 'desfazer';
+export const onDone = new Set<(k: Done) => void>();
+const ok = (k: Done, r: Result) => { if (!('error' in r)) onDone.forEach((f) => f(k)); return r; };
+
 const sel = () => store.view.selection;
 export const posOf = (id: string) => worldPos(store.doc, id);
 const withZ = (z: (p: Vec3) => number) => (id: string) => { const p = posOf(id); return vec(p.x, p.y, z(p)); };
 
 export const actions = {
   select: (ids: string[]) => store.setView({ selection: ids }),
-  split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id))); },
-  regroup: () => { const [id] = sel(); if (id) run((d) => regroup(d, id)); },
-  merge: () => run((d) => merge(d, sel(), posOf)),
+  split: () => { const [id] = sel(); if (sel().length === 1) ok('quebrar', run((d) => split(d, id, posOf(id)))); },
+  regroup: () => { const [id] = sel(); if (id) ok('reagrupar', run((d) => regroup(d, id))); },
+  merge: () => ok('reagrupar', run((d) => merge(d, sel(), posOf))),
   spatialOrder: () => { const [id] = sel(); if (id) run((d) => applySpatialOrder(d, id, posOf)); },
-  remove: () => { if (sel().length) run((d) => remove(d, sel())); },
+  remove: () => { if (sel().length) ok('excluir', run((d) => remove(d, sel()))); },
   edit: (text: string) => run((d) => editText(d, sel()[0], text)),
   addBlock: (text: string) => run((d) => addBlock(d, text, store.view.activePage, vec(0, 0.5, 1.8))),
   addPage: (text: string) => {
@@ -62,7 +67,7 @@ export const actions = {
     const r = run((d) => importText(d, text, name));
     if (!('error' in r)) store.setView({ activePage: first });
   },
-  snap: (ids: string[], target: string, side: 'before' | 'after') => run((d) => snapTo(d, ids, target, side)),
+  snap: (ids: string[], target: string, side: 'before' | 'after') => ok('encaixar', run((d) => snapTo(d, ids, target, side))),
   /** Tira a página do layout; se era a da frente, a seguinte (ainda no layout) passa a ser a ativa. */
   movePage: (id: string, pose: { pos: Vec3 } | 'shelf', keepText: boolean, where: (id: string) => Vec3) => {
     const idx = store.doc.pages.findIndex((p) => p.id === id);
@@ -81,12 +86,12 @@ export const actions = {
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
   },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
-  moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos)); },
+  moveTo: (ids: string[], pos: (id: string) => Vec3) => { if (ids.length) ok('mover', store.commit((d) => moveTo(d, ids, pos))); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
   place: (ids: string[], drop: Drop) => {
     const order = visibleIds(store.doc);
     const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side));
+    ok('mover', run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side)));
   },
   nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
   setZ: (z: number) => actions.moveTo(sel(), withZ(() => z)),
@@ -96,6 +101,6 @@ export const actions = {
     const { pageId, offset } = nearestPage(posOf(id));
     run((d) => anchor(d, id, pageId, offset));
   },
-  undo: () => { if (!store.undo()) toast('Nada para desfazer.'); },
+  undo: () => { if (store.undo()) onDone.forEach((f) => f('desfazer')); else toast('Nada para desfazer.'); },
   redo: () => { if (!store.redo()) toast('Nada para refazer.'); },
 };
