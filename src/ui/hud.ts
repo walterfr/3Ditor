@@ -1,5 +1,5 @@
 // Barra superior, inspetor espacial e barra de ações.
-import { LEVELS } from '../model/levels';
+import { LEVELS, type Level } from '../model/levels';
 import { siblingsOf, type Doc } from '../model/doc';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
@@ -141,6 +141,18 @@ export function initHud() {
   on('btn-send-back', () => actions.setZ(-4.5));
   on('btn-anchor-page', actions.anchor);
 
+  // Filtro por nível: um chip por nível + "Só soltos". Clique liga/desliga; clique direito = só este.
+  const filter = $<HTMLDivElement>('level-filter');
+  for (const level of LEVEL_KEYS) {
+    const chip = filterChip(level, LEVELS[level].label);
+    chip.onclick = () => { const h = store.view.hidden; store.setView({ hidden: h.includes(level) ? h.filter((l) => l !== level) : [...h, level] }); };
+    chip.oncontextmenu = (e) => { e.preventDefault(); store.setView({ hidden: LEVEL_KEYS.filter((l) => l !== level) }); };
+    filter.append(chip);
+  }
+  const loose = filterChip('loose', 'Só soltos');
+  loose.onclick = loose.oncontextmenu = (e) => { e.preventDefault(); store.setView({ looseOnly: !store.view.looseOnly }); };
+  filter.append(loose);
+
   on('btn-split', actions.split);
   on('btn-regroup', actions.regroup);
   on('btn-merge', actions.merge);
@@ -157,7 +169,28 @@ export function initHud() {
   if (matchMedia('(max-width: 640px)').matches) $('btn-toggle-inspector').click();
 }
 
+const LEVEL_KEYS = Object.keys(LEVELS) as Level[];
+function filterChip(key: string, text: string) {
+  const b = document.createElement('button');
+  b.dataset.filter = key;
+  b.className = 'px-2.5 py-1 rounded-full text-[11px] font-semibold border transition';
+  b.textContent = text;
+  return b;
+}
+
 export function renderHud(doc: Doc, view: View) {
+  // Chip ligado: borda e texto na cor do nível. Desligado (oculto): riscado e apagado.
+  for (const chip of document.querySelectorAll<HTMLButtonElement>('#level-filter [data-filter]')) {
+    const key = chip.dataset.filter!;
+    const on = key === 'loose' ? view.looseOnly : !view.hidden.includes(key as Level);
+    const color = key === 'loose' ? '#fde047' : LEVELS[key as Level].color;
+    chip.style.color = on ? color : '';
+    chip.style.borderColor = on ? color : 'rgba(148, 163, 184, 0.3)';
+    chip.style.background = on ? `color-mix(in srgb, ${color} 16%, transparent)` : 'transparent';
+    chip.style.textDecoration = on ? '' : 'line-through';
+    chip.style.opacity = on ? '1' : '0.5';
+  }
+
   for (const mode of ['stack', 'side', 'cascade'] as const) $(`btn-layout-${mode}`).classList.toggle('active', view.layout === mode);
   $('stack-controls').style.display = view.layout === 'stack' ? 'flex' : 'none';
   $('stack-page-indicator').textContent = `Pág ${view.activePage + 1}/${doc.pages.length}`;

@@ -11,7 +11,8 @@ import { cardLayer, cardLayoutVersion, cardText, createCard, disposeCard, placeC
 type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 
 /** obj = grupo do cartão (pose + alvo de clique; moldura e textos são desenhados em lote); é ele que se move. */
-interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode }
+/** `cap` = teto de opacidade: 1 normal; menor = fantasma (filtro por nível), sem clique e sem fio. */
+interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode; cap: number }
 /** `scale` = escala alvo (prateleira encolhe); o texto ancorado escala junto. */
 export interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler; scale: number }
 
@@ -41,6 +42,7 @@ let gridDark: boolean | null = null;
 let camTween: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
 const toVec = (v: THREE.Vector3): Vec3 => vec(v.x, v.y, v.z);
+const GHOST = 0.13; // opacidade do bloco escondido pelo filtro
 
 export function sync(d: Doc, v: View) {
   doc = d;
@@ -79,6 +81,7 @@ export function sync(d: Doc, v: View) {
     const node = d.nodes[id];
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
+    bv.cap = v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
     const key = `${node.text.trim()}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}`;
     if (bv.key !== key) restyle(bv, key, sel.has(id));
     // Sem escala própria (node.scale é ignorado): o tamanho na tela vem só da distância. Só a prateleira encolhe.
@@ -100,7 +103,7 @@ function createBlock(id: string, node: TextNode): BlockView {
   const card = createCard(id);
   card.group.position.copy(spawnPos(node));
   content.add(card.group);
-  const bv: BlockView = { obj: card.group, card, slot: 0, key: '', target: new THREE.Vector3(), animating: true, node };
+  const bv: BlockView = { obj: card.group, card, slot: 0, key: '', target: new THREE.Vector3(), animating: true, node, cap: 1 };
   blocks.set(id, bv);
   return bv;
 }
@@ -449,7 +452,7 @@ export function tick() {
     if (tetherPos && tetherCol) {
       // Ancorado ou fora do contexto: segmento de comprimento zero (invisível)
       const strong = drag.ids.has(id) || view.selection.includes(id);
-      const alpha = strong ? 0.85 : hover.id === id ? 0.3 : 0;
+      const alpha = b.cap < 1 ? 0 : strong ? 0.85 : hover.id === id ? 0.3 : 0;
       const p = b.obj.position;
       const q = alpha && !b.node.anchored && page ? page.mesh.position : p;
       tetherPos.setXYZ(b.slot * 2, p.x, p.y, p.z - 0.02);
@@ -458,7 +461,7 @@ export function tick() {
       tetherCol.setW(b.slot * 2 + 1, alpha);
     }
 
-    const target = view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1;
+    const target = Math.min(b.cap, view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1);
     const opacity = b.card.opacity;
     if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, THREE.MathUtils.lerp(opacity, target, 0.12));
     placeCard(b.card);
@@ -515,8 +518,8 @@ export function preview(id: string, fn: (o: THREE.Object3D) => void) {
   b.animating = false;
 }
 
-/** Alvos de clique: só as molduras (userData.id = id do nó). */
-export const hitTargets = () => [...blocks.values()].map((b) => b.card.chrome);
+/** Alvos de clique: só as molduras (userData.id = id do nó); fantasmas ficam de fora. */
+export const hitTargets = () => [...blocks.values()].filter((b) => b.cap === 1).map((b) => b.card.chrome);
 
 /** Diagnóstico (?stress): bytes do atlas de glifos compartilhado do troika. */
 export function glyphAtlasBytes(): number {

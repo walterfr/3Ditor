@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Text } from 'troika-three-text';
 import interMedium from '@fontsource/inter/files/inter-latin-500-normal.woff?url';
 import { scene } from './setup';
-import { LEVELS } from '../model/levels';
+import { LEVELS, type Level } from '../model/levels';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
 import type { PageView } from './view';
@@ -16,6 +16,17 @@ const GAP = 0.012;
 const COLS = 4;
 const FONT = 0.016; // ~1,6 cm
 const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
+
+// Filtro por nível no painel: um botão que cicla Tudo → só Parágrafo → só Período → Só soltos.
+const only = (level: Level) => (Object.keys(LEVELS) as Level[]).filter((l) => l !== level);
+const FILTERS = [
+  { name: 'Tudo', hidden: [], looseOnly: false },
+  { name: 'Parágrafo', hidden: only('paragraph'), looseOnly: false },
+  { name: 'Período', hidden: only('sentence'), looseOnly: false },
+  { name: 'Soltos', hidden: [], looseOnly: true },
+];
+/** Estado atual do filtro na lista (-1 = combinação feita na tela). */
+const filterIndex = () => FILTERS.findIndex((f) => f.looseOnly === store.view.looseOnly && f.hidden.join() === store.view.hidden.join());
 
 /** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
 const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: () => string }[] = [
@@ -34,6 +45,12 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: 
     text: () => `Moldura ${FRAME_LABEL[store.view.frame][0]}`,
   },
   { label: 'Rótulos', run: () => store.setView({ labels: !store.view.labels }), enabled: () => true, text: () => `Rótulos ${store.view.labels ? 'On' : 'Off'}` },
+  {
+    label: 'Filtro',
+    run: () => store.setView(FILTERS[(filterIndex() + 1) % FILTERS.length]),
+    enabled: () => true,
+    text: () => `Filtro: ${FILTERS[filterIndex()]?.name ?? '…'}`,
+  },
 ];
 const ROWS = Math.ceil(BUTTONS.length / COLS);
 const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
@@ -90,6 +107,9 @@ const buttons = BUTTONS.map((def, i) => {
   const row = Math.floor(i / COLS);
   mesh.position.set(-PANEL_W / 2 + GAP + BTN_W / 2 + col * (BTN_W + GAP), PANEL_H / 2 - 0.05 - GAP - BTN_H / 2 - row * (BTN_H + GAP), 0.001);
   const text = label(def.label, FONT);
+  text.maxWidth = BTN_W - 0.008; // rótulo longo quebra em 2 linhas dentro do botão
+  text.textAlign = 'center';
+  text.lineHeight = 1.05;
   mesh.add(text);
   panel.add(mesh);
   return { def, mesh, text, enabled: false };

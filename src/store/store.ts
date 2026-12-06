@@ -1,4 +1,5 @@
 import type { Doc, Result } from '../model/doc';
+import type { Level } from '../model/levels';
 
 export type Layout = 'stack' | 'side' | 'cascade';
 /** Tema da moldura dos blocos: A linhas, B halo escuro, C halo colorido, D caixa justa, E bloco antigo. */
@@ -16,9 +17,13 @@ export interface View {
   labels: boolean;
   depthFocus: boolean;
   selection: string[];
+  /** Filtro por nível: níveis ocultos viram fantasmas (sem clique, sem fio). */
+  hidden: Level[];
+  /** "Só soltos": blocos ancorados nas páginas viram fantasmas. */
+  looseOnly: boolean;
 }
 
-export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', labels: true, depthFocus: false, selection: [] };
+export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', labels: true, depthFocus: false, selection: [], hidden: [], looseOnly: false };
 const HISTORY_LIMIT = 100;
 
 export type Store = ReturnType<typeof createStore>;
