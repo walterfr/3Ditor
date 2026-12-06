@@ -220,6 +220,9 @@
     </button>
   </div>
 
+  <!-- Seleção por região: retângulo e prévia dos blocos (interaction.ts) -->
+  <div id="region-layer" class="fixed inset-0 z-30 pointer-events-none" style="display: none"></div>
+
   <!-- Ordem ao soltar (encaixe em curso numa página; só PC — hud.ts) -->
   <div id="drop-strip" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-xl px-3 py-2 w-max max-w-[min(40rem,90vw)] pointer-events-none" style="display: none">
     <div class="text-[10px] font-semibold uppercase tracking-wide opacity-60">Ordem ao soltar</div>
@@ -241,6 +244,7 @@
         <div><strong class="opacity-100">Shift + Arrastar / Scroll:</strong> Profundidade (Z)</div>
         <div><strong class="opacity-100">W/S ou Q/E:</strong> Empurrar / Puxar (Z)</div>
         <div><strong class="opacity-100">Shift + Clique:</strong> Multiseleção</div>
+        <div><strong class="opacity-100">Alt + Arrastar no vazio:</strong> Selecionar área (depois: Shift soma, Alt tira, Esc cancela)</div>
         <div><strong class="opacity-100">Ctrl+Z / Ctrl+Shift+Z:</strong> Desfazer / Refazer</div>
       </div>
     </div>
