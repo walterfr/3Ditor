@@ -65,19 +65,63 @@ function setOpen(v: boolean) {
   $('text-drawer').classList.toggle('translate-x-full', !v);
 }
 
+/** Janela separada (2º monitor): a principal desenha nela direto (sem carregar o app de novo). */
+let popup: Window | null = null;
+const popupContainer = () => {
+  if (popup?.closed) popup = null; // fechou: para de desenhar nela
+  return popup?.document.getElementById('assembled-text-container') ?? null;
+};
+
+function renderAll() {
+  if (isOpen) render();
+  const c = popupContainer();
+  if (c) {
+    c.ownerDocument.body.className = store.view.dark ? 'theme-dark' : 'theme-ar';
+    render(c);
+  }
+}
+
+/** Só por clique (o navegador bloqueia pop-up sem gesto do usuário). */
+function openPopup() {
+  if (popupContainer()) return popup!.focus();
+  popup = window.open('', 'texto-montado', 'width=560,height=820');
+  if (!popup) return toast('O navegador bloqueou a janela: permita pop-ups para este site.');
+  const d = popup.document;
+  d.title = 'Texto Montado — 3Ditor';
+  // Copia os estilos da página (link com endereço absoluto: a janela nasce em about:blank).
+  d.head.replaceChildren(...[...document.querySelectorAll<HTMLElement>('link[rel="stylesheet"], style')].map((n) => {
+    const c = d.importNode(n, true);
+    if (n instanceof HTMLLinkElement) (c as HTMLLinkElement).href = n.href;
+    return c;
+  }));
+  const panel = d.importNode($('text-drawer'), true);
+  panel.className = 'h-full flex flex-col glass-panel';
+  panel.querySelector('#btn-close-drawer')!.parentElement!.remove();
+  panel.querySelector('#btn-copy-md')!.addEventListener('click', () => copyMd(popup!.navigator));
+  panel.querySelector('#btn-download-md')!.addEventListener('click', downloadMd);
+  d.body.replaceChildren(panel);
+  setOpen(false);
+  renderAll();
+}
+
+const copyMd = (nav: Navigator) =>
+  nav.clipboard.writeText(toMarkdown(store.doc)).then(
+    () => toast('Texto copiado para a área de transferência!'),
+    () => toast('Não foi possível copiar (permissão do navegador).'),
+  );
+function downloadMd() {
+  download('texto-espacial-ar.md', toMarkdown(store.doc), 'text/markdown');
+  toast('Download do arquivo .md iniciado.');
+}
+
 export function initDrawer() {
   $('btn-open-drawer').addEventListener('click', () => setOpen(true));
   $('btn-close-drawer').addEventListener('click', () => setOpen(false));
   $('drawer-overlay').addEventListener('click', () => setOpen(false));
-  store.subscribe(() => { if (isOpen) render(); });
+  $('btn-popout-drawer').addEventListener('click', openPopup);
+  store.subscribe(renderAll);
+  addEventListener('pagehide', () => popup?.close()); // fechar a principal fecha a de texto
 
-  $('btn-copy-md').addEventListener('click', () =>
-    navigator.clipboard.writeText(toMarkdown(store.doc)).then(
-      () => toast('Texto copiado para a área de transferência!'),
-      () => toast('Não foi possível copiar (permissão do navegador).'),
-    ));
-  $('btn-download-md').addEventListener('click', () => {
-    download('texto-espacial-ar.md', toMarkdown(store.doc), 'text/markdown');
-    toast('Download do arquivo .md iniciado.');
-  });
+  $('btn-copy-md').addEventListener('click', () => copyMd(navigator));
+  $('btn-download-md').addEventListener('click', downloadMd);
 }
