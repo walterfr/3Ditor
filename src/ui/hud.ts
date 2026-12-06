@@ -67,6 +67,10 @@ export function focusBlock(id: string) {
 }
 
 export function initHud() {
+  // A barra de cima quebra em 2 linhas em telas estreitas: o que fica abaixo dela (Inspetor, aviso,
+  // faixa do Microscópio) usa --hdr = base real da barra + folga.
+  const header = document.querySelector('header')!;
+  new ResizeObserver(() => document.documentElement.style.setProperty('--hdr', `${header.getBoundingClientRect().bottom + 8}px`)).observe(header);
   for (const mode of ['stack', 'side', 'cascade'] as const) {
     on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode], LAYOUT_LABEL[mode]); });
   }
@@ -260,8 +264,8 @@ export function renderHud(doc: Doc, view: View) {
   // Faixa logo abaixo da barra de cima (que pode ocupar 1 ou 2 linhas); o aviso desce para baixo dela.
   const banner = $('micro-banner');
   banner.style.display = micro ? 'flex' : 'none';
-  banner.style.top = `${document.querySelector('header')!.getBoundingClientRect().bottom + 8}px`;
-  $('toast').style.top = micro ? `${banner.getBoundingClientRect().bottom + 8}px` : '';
+  banner.style.top = 'var(--hdr, 5rem)';
+  $('toast').style.top = micro ? `${banner.getBoundingClientRect().bottom + 8}px` : 'var(--hdr, 5rem)';
   if (micro) {
     const t = fullText(doc, micro.id).trim();
     $('micro-text').textContent = `◎ Microscópio · ${LEVELS[micro.level].label} "${t.length > 40 ? `${t.slice(0, 40)}…` : t}" — Esc / Sair`;
