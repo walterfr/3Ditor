@@ -3,8 +3,8 @@
 // A interface HTML continua visível por cima da câmera via dom-overlay (celular Android/Chrome).
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
-import { cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
-import { belowPage, drag, pageView } from './view';
+import { blockAt, cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
+import { belowPage, drag, hover, pageView } from './view';
 import { panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
 import { actions, store } from '../app';
 
@@ -100,6 +100,7 @@ export async function initXR() {
   let pairGap = 0; // > 0: duas mãos pinçando; distância inicial entre elas
   let hot = false; // bloco sobre a lixeira
   let snapKey = ''; // encaixe sugerido/colisão atual (vibra quando muda)
+  let hoverBy: Ctrl | null = null;
   const activeTrash = () => setTrash(pageView(store.doc.pages[store.view.activePage]?.id ?? '') ?? null);
   for (const controller of controllers) {
     controller.addEventListener('connected', (e) => (controller.userData.src = e.data));
@@ -123,6 +124,10 @@ export async function initXR() {
       else if (drag.id) { buzz(controller, 0.25, 15); activeTrash(); }
     });
     controller.addEventListener('move', () => {
+      if (!held) { // raio parado sobre um bloco = fio fraco (cada controle só apaga o que ele mesmo acendeu)
+        const id = blockAt(ray());
+        if (id) { hover.id = id; hoverBy = controller; } else if (hoverBy === controller) hover.id = null;
+      }
       if (held !== controller) return;
       const had = drag.id;
       dragTo(ray());

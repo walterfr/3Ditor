@@ -24,6 +24,8 @@ export interface Drop { pageId: string; index: number; ref: string | null; side:
  * `moved` = já saiu do lugar (só então sai do fluxo); `drop` = encaixe sob o bloco, se houver.
  */
 export const drag = { id: null as string | null, ids: new Set<string>(), moved: false, drop: null as Drop | null, snap: null as Snap | null };
+/** Bloco sob o mouse / raio do controle (fio fraco); posto por interaction.ts e xr.ts. */
+export const hover = { id: null as string | null };
 /**
  * Peça irmã sob o bloco arrastado. `hit` = colisão (soltar reagrupa); false = só encostou (só dica).
  * `impact` = chegou rápido: reagrupa na hora, sem soltar.
@@ -121,28 +123,29 @@ function restyle(bv: BlockView, key: string, selected: boolean) {
 content.add(cardLayer);
 
 // Fios de referência (bloco solto → página): todos num único LineSegments = 1 draw call.
+// Só no contexto: selecionados e arrastados (forte) e o bloco sob o mouse/raio (fraco); os demais têm comprimento zero.
 const tethers = new THREE.LineSegments(
   new THREE.BufferGeometry(),
-  new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.25 }),
+  new THREE.LineBasicMaterial({ vertexColors: true, transparent: true }),
 );
 tethers.frustumCulled = false;
 content.add(tethers);
 
 function rebuildTethers() {
   const pos = new Float32Array(blocks.size * 6);
-  const col = new Float32Array(blocks.size * 6);
+  const col = new Float32Array(blocks.size * 8); // RGBA: o alfa (forte/fraco) é posto a cada quadro
   const c = new THREE.Color();
   let i = 0;
   for (const b of blocks.values()) {
     b.slot = i;
     c.set(LEVELS[b.node.level].color);
-    col.set([c.r, c.g, c.b, c.r, c.g, c.b], i * 6);
+    col.set([c.r, c.g, c.b, 0, c.r, c.g, c.b, 0], i * 8);
     i++;
   }
   tethers.geometry.dispose();
   tethers.geometry = new THREE.BufferGeometry();
   tethers.geometry.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  tethers.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  tethers.geometry.setAttribute('color', new THREE.BufferAttribute(col, 4));
 }
 
 function disposeMesh(mesh: PlaneMesh) {
@@ -429,6 +432,7 @@ export function tick() {
   const focalZ = focus ? focus.obj.position.z : (pages.get(doc.pages[view.activePage]?.id)?.mesh.position.z ?? 0);
 
   const tetherPos = tethers.geometry.attributes.position as THREE.BufferAttribute | undefined;
+  const tetherCol = tethers.geometry.attributes.color as THREE.BufferAttribute | undefined;
   for (const [id, b] of blocks) {
     if (b.animating && !drag.ids.has(id)) {
       b.obj.position.lerp(b.target, 0.11);
@@ -442,12 +446,16 @@ export function tick() {
     if (b.node.anchored && page && !drag.ids.has(id)) b.obj.rotation.copy(page.mesh.rotation);
     else b.obj.rotation.y = THREE.MathUtils.lerp(b.obj.rotation.y, 0, 0.08);
 
-    if (tetherPos) {
-      // Ancorado: segmento de comprimento zero (invisível)
+    if (tetherPos && tetherCol) {
+      // Ancorado ou fora do contexto: segmento de comprimento zero (invisível)
+      const strong = drag.ids.has(id) || view.selection.includes(id);
+      const alpha = strong ? 0.85 : hover.id === id ? 0.3 : 0;
       const p = b.obj.position;
-      const q = !b.node.anchored && page ? page.mesh.position : p;
+      const q = alpha && !b.node.anchored && page ? page.mesh.position : p;
       tetherPos.setXYZ(b.slot * 2, p.x, p.y, p.z - 0.02);
       tetherPos.setXYZ(b.slot * 2 + 1, q.x, q.y, q.z);
+      tetherCol.setW(b.slot * 2, alpha);
+      tetherCol.setW(b.slot * 2 + 1, alpha);
     }
 
     const target = view.depthFocus ? THREE.MathUtils.clamp(1 - Math.abs(b.obj.position.z - focalZ) * 0.22, 0.14, 1) : 1;
@@ -455,7 +463,7 @@ export function tick() {
     if (Math.abs(opacity - target) > 0.001) setCardOpacity(b.card, THREE.MathUtils.lerp(opacity, target, 0.12));
     placeCard(b.card);
   }
-  if (tetherPos) tetherPos.needsUpdate = true;
+  if (tetherPos && tetherCol) tetherPos.needsUpdate = tetherCol.needsUpdate = true;
   if (flash > 0 && !drag.snap) {
     flash = Math.max(0, flash - 0.06);
     snapMark.material.opacity = flash;

@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { blocks, clearSnap, drag, followPage, hitTargets, pageHandleAt, pageView, startTrail, updateDrop } from './view';
+import { blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, startTrail, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
 import { syncSliders } from '../ui/hud';
 import { editInline } from '../ui/modal';
@@ -20,6 +20,12 @@ function aim(e: { clientX: number; clientY: number }) {
   pointer.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
   raycaster.setFromCamera(pointer, camera);
   return raycaster.ray;
+}
+
+/** Bloco atingido pelo raio (o mais próximo), ou null. */
+export function blockAt(ray: THREE.Ray): string | null {
+  raycaster.ray.copy(ray);
+  return raycaster.intersectObjects(hitTargets(), false)[0]?.object.userData.id ?? null;
 }
 
 // Entrada única: mouse/toque e controle/mão XR viram o mesmo "agarrar → mover raio → soltar".
@@ -191,7 +197,7 @@ renderer.domElement.addEventListener('pointerdown', (e) => {
 addEventListener('pointermove', (e) => {
   if (pageDrag.id) return dragTo(aim(e));
   const b = drag.id && blocks.get(drag.id);
-  if (!b) return;
+  if (!b) { hover.id = e.target === renderer.domElement ? blockAt(aim(e)) : null; return; }
   if (!e.shiftKey) {
     dragTo(aim(e));
     startY = e.clientY;
