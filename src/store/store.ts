@@ -22,6 +22,7 @@ export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, 
 const HISTORY_LIMIT = 100;
 
 export type Store = ReturnType<typeof createStore>;
+export interface History { doc: Doc; past: Doc[]; future: Doc[] }
 
 // ponytail: histórico por snapshot (structuredClone do doc inteiro a cada ação). Ok para documentos
 // de poucas páginas; se ficar lento, trocar por patches (immer) mantendo a mesma API commit/undo/redo.
@@ -47,6 +48,14 @@ export function createStore(doc: Doc, view: View = DEFAULT_VIEW) {
 
     /** Troca o documento inteiro (importar arquivo). Pode ser desfeito. */
     replace(next: Doc) { push(next, []); },
+
+    /** Troca documento e histórico de uma vez; devolve os anteriores (tutorial guarda e restaura o trabalho). */
+    swap(next: History): History {
+      const prev = { doc: store.doc, past, future };
+      ({ past, future } = next);
+      setDoc(next.doc, []);
+      return prev;
+    },
 
     undo: () => step(past, future),
     redo: () => step(future, past),

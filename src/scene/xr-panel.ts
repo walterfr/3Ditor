@@ -17,7 +17,7 @@ const BTN_H = 0.045;
 const GAP = 0.012;
 const COLS = 4;
 const FONT = 0.016; // ~1,6 cm
-const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
+export const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
 
 /** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
 const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: () => string }[] = [
@@ -36,14 +36,15 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: 
     text: () => `Moldura ${FRAME_LABEL[store.view.frame][0]}`,
   },
   { label: 'Rótulos', run: () => store.setView({ labels: !store.view.labels }), enabled: () => true, text: () => `Rótulos ${store.view.labels ? 'On' : 'Off'}` },
+  { label: '? Tutorial', run: () => document.getElementById('btn-tutorial')!.click(), enabled: () => true },
   { label: 'Som', run: () => { setSound(!soundOn()); refresh(); }, enabled: () => true, text: () => `Som: ${soundOn() ? 'ligado' : 'desligado'}` },
 ];
 const ROWS = Math.ceil(BUTTONS.length / COLS);
-const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
+export const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
 const sel = () => store.view.selection;
 const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
 
-function roundedRect(w: number, h: number, r: number) {
+export function roundedRect(w: number, h: number, r: number) {
   const s = new THREE.Shape();
   const x = -w / 2;
   const y = -h / 2;
@@ -59,7 +60,7 @@ function roundedRect(w: number, h: number, r: number) {
   return new THREE.ShapeGeometry(s, 4);
 }
 
-function label(text: string, size: number) {
+export function label(text: string, size: number) {
   const t = new Text();
   t.font = interMedium;
   t.text = text;
@@ -72,7 +73,7 @@ function label(text: string, size: number) {
   return t;
 }
 
-const panel = new THREE.Group();
+export const panel = new THREE.Group();
 panel.visible = false;
 // Abaixo e à esquerda do conteúdo (que fica ~1,3 m à frente), virado para os olhos.
 panel.position.set(-0.5, -0.5, -0.9);

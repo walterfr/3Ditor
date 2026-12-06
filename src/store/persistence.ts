@@ -65,13 +65,14 @@ export function loadLocal(): SaveFile | null {
   }
 }
 
-/** Salva 500 ms após cada mudança e imediatamente ao fechar a aba. */
-export function autosave(store: Store, onError: (msg: string) => void) {
+/** Salva 500 ms após cada mudança e imediatamente ao fechar a aba. `current`: o que salvar (no tutorial, o trabalho guardado). */
+export function autosave(store: Store, onError: (msg: string) => void, current: () => { doc: Doc; view: View } = () => store) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const save = () => {
     clearTimeout(timer);
     try {
-      localStorage.setItem(KEY, serialize(store.doc, store.view));
+      const { doc, view } = current();
+      localStorage.setItem(KEY, serialize(doc, view));
     } catch (e) {
       onError(`Não foi possível salvar localmente: ${(e as Error).message}`);
     }

@@ -10,6 +10,7 @@ import { initModal } from './ui/modal';
 import { initDrawer } from './ui/drawer';
 import { initDictation } from './ui/dictation';
 import { initSound } from './ui/sound';
+import { initTutorial, tutorialSaved } from './ui/tutorial';
 import { initXR, xrFrame } from './scene/xr';
 
 // Títulos das páginas são desenhados em Canvas: espera a fonte Inter (no máx. 1,5 s) para não medir com fallback.
@@ -20,6 +21,8 @@ initModal();
 initDrawer();
 initDictation();
 initSound();
+// Abre sozinho na 1ª visita (não no estresse nem no autoteste AR, que precisam do documento padrão).
+initTutorial(!STRESS && !location.search.includes('xr-autoteste'));
 void initXR();
 
 const render = () => {
@@ -31,7 +34,7 @@ render();
 renderer.setAnimationLoop(() => { xrFrame(); tick(); });
 
 if (STRESS) stress();
-else autosave(store, (m) => toast(m, true));
+else autosave(store, (m) => toast(m, true), () => tutorialSaved() ?? store);
 
 /** ?stress: explode o documento inicial até letras e mede custo de GPU/quadros. Não salva nada. */
 async function stress() {
