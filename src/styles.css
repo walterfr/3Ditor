@@ -129,6 +129,11 @@
     -webkit-user-select: text;
   }
 
+  /* Texto Montado: trecho de cada bloco (amarelo = selecionado no 3D; tracejado azul = clique para ir até ele) */
+  .tm-block { cursor: pointer; border-radius: 3px; }
+  .tm-block:hover { outline: 1.5px dashed #38bdf8; outline-offset: 1px; }
+  .tm-block.tm-sel { background: rgba(250, 204, 21, 0.28); box-shadow: inset 0 -2px 0 #facc15; }
+
   /* Scrollbar sutil */
   ::-webkit-scrollbar {
     width: 6px;

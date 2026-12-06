@@ -50,6 +50,8 @@
 
     <!-- Controles de Câmera, Foco Z, Ambiente e Documentos -->
     <div class="glass-panel rounded-2xl px-3 py-2 flex flex-wrap items-center gap-1.5 pointer-events-auto">
+      <button id="btn-cam-back" class="glass-btn px-2 py-1.5 rounded-xl text-xs" title="Voltar câmera (Alt+←)" disabled>◀</button>
+      <button id="btn-cam-fwd" class="glass-btn px-2 py-1.5 rounded-xl text-xs" title="Avançar câmera (Alt+→)" disabled>▶</button>
       <button id="btn-cam-macro" class="glass-btn px-2.5 py-1.5 rounded-xl text-xs font-medium" title="Zoom Macro para ver todas as páginas">
         Ver Tudo
       </button>
@@ -116,6 +118,7 @@
 
       <!-- Conteúdo do bloco selecionado -->
       <div id="inspector-content" class="hidden space-y-3">
+        <nav id="insp-breadcrumb" class="flex flex-wrap items-center gap-x-0.5 text-[10px] leading-tight" aria-label="Caminho do bloco"></nav>
         <div class="flex items-center justify-between gap-2">
           <span id="insp-level-badge" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/40">
             Parágrafo
@@ -236,7 +239,10 @@
         <h2 class="text-sm font-bold">Texto Montado (Tempo Real)</h2>
         <p class="text-[11px] opacity-70">Ordem do texto (use ⇅ para aplicar a ordem espacial)</p>
       </div>
-      <button id="btn-close-drawer" class="glass-btn px-2.5 py-1 rounded-xl text-xs">Fechar ✕</button>
+      <div class="flex items-center gap-1.5">
+        <button id="btn-popout-drawer" class="glass-btn px-2.5 py-1 rounded-xl text-xs whitespace-nowrap" title="Abrir o Texto Montado numa janela separada (ex.: no segundo monitor)">⧉ Abrir em janela</button>
+        <button id="btn-close-drawer" class="glass-btn px-2.5 py-1 rounded-xl text-xs whitespace-nowrap">Fechar ✕</button>
+      </div>
     </div>
 
     <div id="assembled-text-container" class="flex-1 overflow-y-auto p-4 space-y-4 text-sm leading-relaxed select-text"></div>
