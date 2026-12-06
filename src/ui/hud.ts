@@ -154,6 +154,9 @@ export function initHud() {
   filter.append(loose);
 
   on('btn-split', actions.split);
+  on('btn-microscope', actions.microscope);
+  on('btn-micro-exit', actions.exitMicroscope);
+  splitTitle = $('btn-split').title;
   on('btn-regroup', actions.regroup);
   on('btn-collapse', actions.collapse);
   on('btn-expand', actions.expand);
@@ -172,6 +175,7 @@ export function initHud() {
 }
 
 const LEVEL_KEYS = Object.keys(LEVELS) as Level[];
+let splitTitle = '';
 function filterChip(key: string, text: string) {
   const b = document.createElement('button');
   b.dataset.filter = key;
@@ -211,7 +215,24 @@ export function renderHud(doc: Doc, view: View) {
 
   const sel = view.selection;
   const first = sel[0] ? doc.nodes[sel[0]] : null;
-  $('btn-split').disabled = !(sel.length === 1 && first && LEVELS[first.level].next);
+  // Fora do Microscópio, Quebrar para no período (recolhido = expandir, vale sempre).
+  const canSplit = sel.length === 1 && !!first && !!LEVELS[first.level].next;
+  const limit = canSplit && !view.microscope && first.level !== 'paragraph' && !first.collapsed;
+  $('btn-split').disabled = !canSplit || limit;
+  $('btn-split').title = limit ? 'Período é o limite aqui. Palavras, sílabas e letras: abra o ◎ Microscópio.' : splitTitle;
+  $('btn-microscope').disabled = !view.microscope && !canSplit;
+  $('btn-microscope').classList.toggle('active', !!view.microscope);
+  $('btn-microscope').querySelector('span')!.textContent = view.microscope ? '◎ Sair do Microscópio' : '◎ Microscópio';
+  const micro = view.microscope && doc.nodes[view.microscope];
+  // Faixa logo abaixo da barra de cima (que pode ocupar 1 ou 2 linhas); o aviso desce para baixo dela.
+  const banner = $('micro-banner');
+  banner.style.display = micro ? 'flex' : 'none';
+  banner.style.top = `${document.querySelector('header')!.getBoundingClientRect().bottom + 8}px`;
+  $('toast').style.top = micro ? `${banner.getBoundingClientRect().bottom + 8}px` : '';
+  if (micro) {
+    const t = fullText(doc, micro.id).trim();
+    $('micro-text').textContent = `◎ Microscópio · ${LEVELS[micro.level].label} "${t.length > 40 ? `${t.slice(0, 40)}…` : t}" — Esc / Sair`;
+  }
   $('btn-regroup').disabled = !first?.parent && !first?.collapsed;
   $('btn-collapse').disabled = !first?.parent;
   $('btn-expand').disabled = !first?.collapsed;

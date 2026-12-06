@@ -1,6 +1,6 @@
 // Autoteste de AR com o Quest 3 emulado (IWER): ?xr-emulador&xr-autoteste.
 // Entra em AR, aponta o controle para um bloco e "toca", aponta para o vazio e "toca", arrasta,
-// usa o painel A (Quebrar, Desfazer) e sai do AR.
+// usa o painel A (Quebrar, Desfazer, Microscópio, Recolher) e sai do AR.
 // Resultado no console, num aviso e em window.xrTestReport.
 // ponytail: roda dentro da própria página; para CI, levar a mesma sequência para Playwright.
 import { content, renderer } from './setup';
@@ -69,6 +69,23 @@ export async function runXRSelfTest(remote: Remote) {
     check('painel: Quebrar divide o parágrafo', !visibleIds(store.doc).includes(para) && store.view.selection[0] !== para, store.view.selection.join());
     await press('Desfazer');
     check('painel: Desfazer restaura', visibleIds(store.doc).includes(para));
+
+    // Microscópio: fora dele Quebrar para no período; dentro desce a palavras; sair recolhe as peças no período.
+    actions.select([para]);
+    await press('Quebrar');
+    const sent = store.view.selection[0];
+    await press('Quebrar');
+    check('painel: fora do Microscópio, Quebrar para no período', !!sent && !store.doc.nodes[sent].children);
+    await press('Microscópio');
+    check('painel: Microscópio isola o período', store.view.microscope === sent);
+    await press('Quebrar');
+    check('painel: no Microscópio, Quebrar desce a palavras', (store.doc.nodes[sent].children?.length ?? 0) > 1);
+    await press('Microscópio'); // agora "Sair do Microscópio"
+    check('painel: sair do Microscópio recolhe as peças', !store.view.microscope && !!store.doc.nodes[sent].collapsed && store.view.selection[0] === sent);
+    await press('Recolher'); // recolhido selecionado: o botão vira "Expandir"
+    check('painel: Expandir traz as peças de volta', !store.doc.nodes[sent].collapsed && visibleIds(store.doc).includes(store.doc.nodes[sent].children![0]));
+    for (let i = 0; i < 4; i++) actions.undo(); // expandir, recolher, quebrar período, quebrar parágrafo
+    check('Desfazer volta ao parágrafo inteiro', visibleIds(store.doc).includes(para));
 
     // Novo: abre o campo (teclado do sistema/físico); Enter cria o bloco com o texto digitado.
     await press('Novo');

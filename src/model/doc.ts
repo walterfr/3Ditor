@@ -141,7 +141,10 @@ const centroid = (ps: Vec3[]): Vec3 =>
 
 // ---------- operações ----------
 
-export function split(doc: Doc, id: string, origin: Vec3): Result {
+const ORDER = Object.keys(LEVELS) as Level[];
+
+/** `deepest` = nível mais fino permitido para as peças (fora do Microscópio, Quebrar para no período). */
+export function split(doc: Doc, id: string, origin: Vec3, deepest: Level = 'letter'): Result {
   const n = doc.nodes[id];
   if (n.collapsed) return expand(doc, id); // família guardada: quebrar = trazer as peças de volta
   if (!LEVELS[n.level].next) return { error: 'Nível mínimo atingido (Letra).' };
@@ -149,6 +152,9 @@ export function split(doc: Doc, id: string, origin: Vec3): Result {
   let level: Level = n.level;
   let pieces: string[] = [];
   while (LEVELS[level].next && pieces.length < 2) {
+    if (ORDER.indexOf(LEVELS[level].next!) > ORDER.indexOf(deepest)) {
+      return { error: 'Fora do Microscópio, Quebrar para no período: abra o ◎ Microscópio (ou clique duplo no período).' };
+    }
     pieces = splitInto(n.text, level);
     level = LEVELS[level].next!;
   }

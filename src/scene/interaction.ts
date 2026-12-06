@@ -4,6 +4,7 @@ import { camera, content, controls, renderer } from './setup';
 import { blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, startTrail, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
 import { syncSliders } from '../ui/hud';
+import { LEVELS } from '../model/levels';
 import { editInline } from '../ui/modal';
 
 const raycaster = new THREE.Raycaster();
@@ -39,7 +40,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   raycaster.ray.copy(ray);
   const hit = raycaster.intersectObjects(hitTargets(), false)[0];
   const sel = store.view.selection;
-  const page = hit ? null : pageHandleAt(ray);
+  const page = hit || store.view.microscope ? null : pageHandleAt(ray);
   if (page) return grabPage(page, !leaveText);
   if (!hit) {
     if (!additive) actions.select([]);
@@ -50,7 +51,10 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   const now = performance.now();
   if (last.id === id && now - last.t < 320 && !additive) {
     actions.select([id]);
-    actions.split();
+    // Fora do Microscópio, Quebrar para no período: clique duplo abaixo do parágrafo abre o Microscópio.
+    const n = store.doc.nodes[id];
+    if (!store.view.microscope && n.level !== 'paragraph' && LEVELS[n.level].next) actions.microscope();
+    else actions.split();
     last = { id: '', t: 0 };
     return;
   }
@@ -267,7 +271,8 @@ addEventListener('keydown', (e) => {
   const mod = e.ctrlKey || e.metaKey;
   const hasSel = store.view.selection.length > 0;
 
-  if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? actions.redo() : actions.undo(); }
+  if (e.key === 'Escape' && store.view.microscope) actions.exitMicroscope();
+  else if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? actions.redo() : actions.undo(); }
   else if (mod && e.code === 'KeyY') { e.preventDefault(); actions.redo(); }
   else if (mod) return;
   else if (e.code === 'Space' && store.view.selection.length === 1) { e.preventDefault(); actions.split(); }

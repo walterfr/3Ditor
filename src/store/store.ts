@@ -21,9 +21,11 @@ export interface View {
   hidden: Level[];
   /** "Só soltos": blocos ancorados nas páginas viram fantasmas. */
   looseOnly: boolean;
+  /** Microscópio: bloco isolado (o resto esmaece, sem clique); só nele Quebrar desce abaixo do período. */
+  microscope: string | null;
 }
 
-export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', labels: true, depthFocus: false, selection: [], hidden: [], looseOnly: false };
+export const DEFAULT_VIEW: View = { layout: 'stack', activePage: 0, dark: true, frame: 'lines', labels: true, depthFocus: false, selection: [], hidden: [], looseOnly: false, microscope: null };
 const HISTORY_LIMIT = 100;
 
 export type Store = ReturnType<typeof createStore>;

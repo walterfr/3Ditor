@@ -5,7 +5,8 @@ import {
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
 import { loadLocal } from './store/persistence';
-import { nearestPage, worldPos, type Drop } from './scene/view';
+import { flyTo, nearestPage, worldPos, type Drop } from './scene/view';
+import { camera, controls } from './scene/setup';
 
 /** ?stress → documento novo, explodido até letras, sem salvar (ver main.ts). */
 export const STRESS = new URLSearchParams(location.search).has('stress');
@@ -39,12 +40,33 @@ function run(op: (d: Doc) => Result): Result {
 }
 
 const sel = () => store.view.selection;
+let camBack: { pos: Vec3; look: Vec3 } | null = null; // câmera antes do Microscópio
 export const posOf = (id: string) => worldPos(store.doc, id);
 const withZ = (z: (p: Vec3) => number) => (id: string) => { const p = posOf(id); return vec(p.x, p.y, z(p)); };
 
 export const actions = {
   select: (ids: string[]) => store.setView({ selection: ids }),
-  split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id))); },
+  split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id), store.view.microscope ? 'letter' : 'sentence')); },
+  /** Isola o bloco selecionado (família recolhida se expande) e voa até ele; de novo = sair. */
+  microscope: () => {
+    const [id] = sel();
+    if (store.view.microscope) return actions.exitMicroscope();
+    if (sel().length !== 1) return toast('Selecione um bloco para abrir o Microscópio.');
+    if (store.doc.nodes[id].collapsed) run((d) => expand(d, id));
+    store.setView({ microscope: id, selection: [id] });
+    camBack = { pos: camera.position.clone(), look: controls.target.clone() };
+    const p = posOf(id);
+    flyTo({ x: p.x, y: p.y, z: p.z + 7 }, p);
+  },
+  /** Sair do Microscópio recolhe as peças de volta no bloco (um passo de Desfazer; nada se perde). */
+  exitMicroscope: () => {
+    const id = store.view.microscope;
+    if (!id) return;
+    store.setView({ microscope: null });
+    if (camBack) flyTo(camBack.pos, camBack.look); // câmera volta para onde estava
+    const n = store.doc.nodes[id];
+    if (n?.children && !n.collapsed) run((d) => collapse(d, id));
+  },
   regroup: () => { const [id] = sel(); if (id) run((d) => regroup(d, id)); },
   /** Recolhe a família da peça selecionada (o pai reaparece; as peças ficam guardadas). */
   collapse: () => { const [id] = sel(); const p = id && store.doc.nodes[id]?.parent; if (p) run((d) => collapse(d, p)); },

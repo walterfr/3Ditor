@@ -43,6 +43,12 @@ let camTween: { pos: THREE.Vector3; look: THREE.Vector3 } | null = null;
 
 const toVec = (v: THREE.Vector3): Vec3 => vec(v.x, v.y, v.z);
 const GHOST = 0.13; // opacidade do bloco escondido pelo filtro
+const MICRO_DIM = 0.15; // fora do Microscópio
+/** `id` é `root` ou está dentro da família dele. */
+const within = (d: Doc, id: string, root: string) => {
+  for (let k: string | null = id; k; k = d.nodes[k].parent) if (k === root) return true;
+  return false;
+};
 
 export function sync(d: Doc, v: View) {
   doc = d;
@@ -74,6 +80,10 @@ export function sync(d: Doc, v: View) {
   layoutPages();
   flowKey = ''; // doc/visão mudou → refaz o fluxo no próximo quadro
 
+  // Microscópio: o resto da cena (páginas e blocos de fora) esmaece e não recebe clique.
+  const micro = v.microscope && d.nodes[v.microscope] ? v.microscope : null;
+  for (const pv of pages.values()) pv.mesh.material.opacity = micro ? MICRO_DIM : 1;
+
   // Blocos: cria antes de remover, para filhos nascerem na posição do pai
   const visible = visibleIds(d);
   const sel = new Set(v.selection);
@@ -81,7 +91,7 @@ export function sync(d: Doc, v: View) {
     const node = d.nodes[id];
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
-    bv.cap = v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
+    bv.cap = v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : micro && !within(d, id, micro) ? MICRO_DIM : 1;
     // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
     const text = (node.collapsed ? fullText(d, id) : node.text).trim();
     const pieces = node.collapsed ? pieceCount(d, id) : 0;

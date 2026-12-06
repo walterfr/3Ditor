@@ -31,7 +31,13 @@ const filterIndex = () => FILTERS.findIndex((f) => f.looseOnly === store.view.lo
 
 /** Mesmas regras de renderHud (hud.ts) para ativar cada botão. */
 const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: () => string }[] = [
-  { label: 'Quebrar', run: actions.split, enabled: () => { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; } },
+  { label: 'Quebrar', run: actions.split, enabled: () => canSplit() && (!!store.view.microscope || first()!.level === 'paragraph' || !!first()!.collapsed) },
+  {
+    label: 'Microscópio',
+    run: actions.microscope,
+    enabled: () => !!store.view.microscope || canSplit(),
+    text: () => (store.view.microscope ? 'Sair do Microscópio' : 'Microscópio'),
+  },
   { label: 'Reagrupar (fixar)', run: actions.regroup, enabled: () => !!first()?.parent || !!first()?.collapsed },
   {
     label: 'Recolher',
@@ -63,6 +69,7 @@ const ROWS = Math.ceil(BUTTONS.length / COLS);
 const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
 const sel = () => store.view.selection;
 const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
+function canSplit() { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; }
 
 function roundedRect(w: number, h: number, r: number) {
   const s = new THREE.Shape();

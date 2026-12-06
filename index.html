@@ -93,6 +93,12 @@
     </div>
   </header>
 
+  <!-- Faixa do Microscópio (hud.ts) -->
+  <div id="micro-banner" class="fixed left-1/2 -translate-x-1/2 z-30 rounded-xl px-3 py-1.5 text-xs font-semibold items-center gap-2 border shadow-lg max-w-[90vw]" style="display: none; background: rgba(66, 32, 6, 0.92); border-color: #fde047; color: #fde047">
+    <span id="micro-text" class="truncate"></span>
+    <button id="btn-micro-exit" class="px-2 py-0.5 rounded-lg border border-yellow-300/60 hover:bg-yellow-300/20" title="Sair do Microscópio (Esc): as peças se recolhem no bloco">Sair</button>
+  </div>
+
   <!-- Inspetor Espacial (Direita) -->
   <aside id="inspector-panel" class="fixed top-20 right-3 z-20 w-64 glass-panel rounded-2xl p-3.5 transition-all duration-200">
     <div class="flex items-center justify-between mb-2.5">
@@ -175,6 +181,9 @@
     <button id="btn-split" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5" disabled title="Quebrar bloco no próximo nível (Espaço ou Clique Duplo)">
       <span>✦ Quebrar</span>
     </button>
+    <button id="btn-microscope" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5" disabled title="Isola o bloco: só aqui Quebrar desce a palavras, sílabas e letras (ou clique duplo num período). Sair recolhe as peças no bloco.">
+      <span>◎ Microscópio</span>
+    </button>
     <button id="btn-collapse" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium flex items-center gap-1.5" disabled title="Mostra o bloco pai com o texto atual das peças; as peças ficam guardadas onde estão (Expandir as traz de volta)">
       <span>▾ Recolher</span>
     </button>
@@ -207,7 +216,8 @@
         <button id="btn-toggle-shortcuts" class="glass-btn px-1.5 py-0.5 rounded-lg text-[10px]">−</button>
       </div>
       <div id="shortcuts-body" class="mt-1.5 text-[11px] opacity-75 space-y-0.5 leading-snug">
-        <div><strong class="opacity-100">Clique duplo / Espaço:</strong> Quebrar nível</div>
+        <div><strong class="opacity-100">Clique duplo / Espaço:</strong> Quebrar nível (período: Microscópio)</div>
+        <div><strong class="opacity-100">Esc:</strong> Sair do Microscópio</div>
         <div><strong class="opacity-100">Enter / F2:</strong> Editar texto no bloco (Esc cancela)</div>
         <div><strong class="opacity-100">Arrastar:</strong> Mover em X / Y</div>
         <div><strong class="opacity-100">Shift + Arrastar / Scroll:</strong> Profundidade (Z)</div>

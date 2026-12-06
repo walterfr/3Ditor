@@ -148,6 +148,18 @@ describe('árvore sem perdas', () => {
     expect(() => ok(place(doc, [um], doc.pages[0].id, um, 'after'))).toThrow();
   });
 
+  it('fora do Microscópio, Quebrar para no período', () => {
+    const doc = createDoc([{ title: 'T', paragraphs: ['Um dois. Três.', 'Só um período aqui.'] }]);
+    const [p, q] = doc.pages[0].children;
+    const [s] = ok(split(doc, p, origin, 'sentence'));
+    expect(doc.nodes[s].level).toBe('sentence');
+    expect('error' in split(doc, s, origin, 'sentence')).toBe(true);
+    expect('error' in split(doc, q, origin, 'sentence')).toBe(true); // um período só: iria direto a palavras
+    expect(doc.nodes[q].children).toBeNull();
+    ok(split(doc, s, origin)); // no Microscópio desce a palavras
+    expect(doc.nodes[doc.nodes[s].children![0]].level).toBe('word');
+  });
+
   it('paginar distribui parágrafos sem estourar a página', () => {
     const long = 'x'.repeat(300); // ~9 linhas estimadas
     expect(paginate([long, long, long, 'curto']).map((p) => p.length)).toEqual([2, 2]);
