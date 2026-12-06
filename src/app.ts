@@ -15,7 +15,12 @@ const saved = STRESS ? null : loadLocal();
 export const store = createStore(saved?.doc ?? createDoc(), { ...DEFAULT_VIEW, ...saved?.prefs });
 
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
-export function toast(msg: string) {
+let toast3D: ((msg: string, err: boolean) => void) | null = null;
+/** Em sessão XR o aviso vira nota 3D: xr.ts liga ao entrar e desliga (null) ao sair. */
+export const setToast3D = (f: typeof toast3D) => (toast3D = f);
+/** `err`: falha (no Quest sai em vermelho e vibra). */
+export function toast(msg: string, err = false) {
+  if (toast3D) return toast3D(msg, err);
   const el = document.getElementById('toast')!;
   el.textContent = msg;
   el.style.opacity = '1';
@@ -34,10 +39,15 @@ export function download(name: string, text: string, type: string) {
 
 function run(op: (d: Doc) => Result): Result {
   const r = store.commit(op);
-  if ('error' in r) toast(r.error);
+  if ('error' in r) toast(r.error, true);
   else if (r.msg) toast(r.msg);
   return r;
 }
+
+/** Ação concluída. Som e tutorial escutam (o mesmo caminho para mouse e controle). */
+export type Done = 'mover' | 'encaixar' | 'quebrar' | 'reagrupar' | 'excluir' | 'desfazer';
+export const onDone = new Set<(k: Done) => void>();
+const ok = (k: Done, r: Result) => { if (!('error' in r)) onDone.forEach((f) => f(k)); return r; };
 
 const sel = () => store.view.selection;
 let camBack: { pos: Vec3; look: Vec3 } | null = null; // câmera antes do Microscópio
@@ -46,7 +56,7 @@ const withZ = (z: (p: Vec3) => number) => (id: string) => { const p = posOf(id);
 
 export const actions = {
   select: (ids: string[]) => store.setView({ selection: ids }),
-  split: () => { const [id] = sel(); if (sel().length === 1) run((d) => split(d, id, posOf(id), store.view.microscope ? 'letter' : 'sentence')); },
+  split: () => { const [id] = sel(); if (sel().length === 1) ok('quebrar', run((d) => split(d, id, posOf(id), store.view.microscope ? 'letter' : 'sentence'))); },
   /** Isola o bloco selecionado (família recolhida se expande) e voa até ele; de novo = sair. */
   microscope: () => {
     const [id] = sel();
@@ -67,13 +77,13 @@ export const actions = {
     const n = store.doc.nodes[id];
     if (n?.children && !n.collapsed) run((d) => collapse(d, id));
   },
-  regroup: () => { const [id] = sel(); if (id) run((d) => regroup(d, id)); },
+  regroup: () => { const [id] = sel(); if (id) ok('reagrupar', run((d) => regroup(d, id))); },
   /** Recolhe a família da peça selecionada (o pai reaparece; as peças ficam guardadas). */
   collapse: () => { const [id] = sel(); const p = id && store.doc.nodes[id]?.parent; if (p) run((d) => collapse(d, p)); },
   expand: () => { const [id] = sel(); if (id) run((d) => expand(d, id)); },
-  merge: () => run((d) => merge(d, sel(), posOf)),
+  merge: () => ok('reagrupar', run((d) => merge(d, sel(), posOf))),
   spatialOrder: () => { const [id] = sel(); if (id) run((d) => applySpatialOrder(d, id, posOf)); },
-  remove: () => { if (sel().length) run((d) => remove(d, sel())); },
+  remove: () => { if (sel().length) ok('excluir', run((d) => remove(d, sel()))); },
   edit: (text: string) => run((d) => editText(d, sel()[0], text)),
   addBlock: (text: string) => run((d) => addBlock(d, text, store.view.activePage, vec(0, 0.5, 1.8))),
   addPage: (text: string) => {
@@ -87,7 +97,7 @@ export const actions = {
     const r = run((d) => importText(d, text, name));
     if (!('error' in r)) store.setView({ activePage: first });
   },
-  snap: (ids: string[], target: string, side: 'before' | 'after') => run((d) => snapTo(d, ids, target, side)),
+  snap: (ids: string[], target: string, side: 'before' | 'after') => ok('encaixar', run((d) => snapTo(d, ids, target, side))),
   /** Tira a página do layout; se era a da frente, a seguinte (ainda no layout) passa a ser a ativa. */
   movePage: (id: string, pose: { pos: Vec3 } | 'shelf', keepText: boolean, where: (id: string) => Vec3) => {
     const idx = store.doc.pages.findIndex((p) => p.id === id);
@@ -107,12 +117,12 @@ export const actions = {
   },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),
   /** `from` = onde os blocos estavam (família recolhida leva as peças pelo mesmo deslocamento). */
-  moveTo: (ids: string[], pos: (id: string) => Vec3, from: (id: string) => Vec3 = posOf) => { if (ids.length) store.commit((d) => moveTo(d, ids, pos, from)); },
+  moveTo: (ids: string[], pos: (id: string) => Vec3, from: (id: string) => Vec3 = posOf) => { if (ids.length) ok('mover', store.commit((d) => moveTo(d, ids, pos, from))); },
   /** Encaixa na página pelo fluxo; `ids` vão em ordem de leitura. */
   place: (ids: string[], drop: Drop) => {
     const order = visibleIds(store.doc);
     const sorted = [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side));
+    ok('mover', run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side)));
   },
   nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
   anchor: () => {
@@ -121,6 +131,6 @@ export const actions = {
     const { pageId, offset } = nearestPage(posOf(id));
     run((d) => anchor(d, id, pageId, offset));
   },
-  undo: () => { if (!store.undo()) toast('Nada para desfazer.'); },
+  undo: () => { if (store.undo()) onDone.forEach((f) => f('desfazer')); else toast('Nada para desfazer.'); },
   redo: () => { if (!store.redo()) toast('Nada para refazer.'); },
 };

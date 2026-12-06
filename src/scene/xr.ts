@@ -6,7 +6,9 @@ import { content, renderer, setHelpersVisible } from './setup';
 import { blockAt, cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
 import { belowPage, drag, hover, pageView } from './view';
 import { panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
-import { actions, store } from '../app';
+import { actions, setToast3D, store } from '../app';
+import { forXR } from '../ui/avisos';
+import { skipTutorial, tutorialPress } from '../ui/tutorial';
 
 /** Vibração no controle que agiu (mãos não têm: o chamado vira nada). */
 type Ctrl = THREE.XRTargetRaySpace & { userData: { src?: XRInputSource } };
@@ -16,6 +18,7 @@ const buzz = (c: Ctrl, strength: number, ms: number) =>
 const pressed = new WeakMap<Gamepad, boolean[]>(); // estado anterior dos botões (borda de subida)
 const hands: THREE.XRHandSpace[] = [];
 let palmUp = false;
+let bSince = 0; // quando o B começou a ser segurado (segurar 1 s pula o tutorial)
 const palm = new THREE.Vector3();
 
 /** A cada quadro: palma para cima (qualquer mão) alterna painel A ↔ só gestos C. Histerese evita repique. */
@@ -36,7 +39,8 @@ export function xrFrame() {
     const now = gp.buttons.map((b) => b.pressed);
     pressed.set(gp, now);
     if (now[4] && !before[4]) startEdit(store.view.selection.length === 0);
-    if (now[5] && !before[5]) { const could = store.canUndo; actions.undo(); showNote(could ? 'Desfeito' : 'Nada para desfazer'); }
+    if (now[5] && !before[5]) { bSince = performance.now(); const could = store.canUndo; actions.undo(); showNote(could ? 'Desfeito' : 'Nada para desfazer'); }
+    else if (now[5] && bSince && performance.now() - bSince > 1000) { bSince = 0; skipTutorial(); }
   }
 }
 
@@ -77,6 +81,11 @@ export async function initXR() {
     setHelpersVisible(false);
     setPanelVisible(true);
     document.body.classList.add('xr');
+    // Todo aviso vira nota 3D (Ctrl+Z → B); erro também vibra os controles.
+    setToast3D((msg, err) => {
+      showNote(forXR(msg), err);
+      if (err) for (const c of controllers) buzz(c, 0.6, 60);
+    });
     btn.textContent = 'Sair do AR';
     session.addEventListener('end', () => {
       content.scale.setScalar(1);
@@ -84,6 +93,7 @@ export async function initXR() {
       setHelpersVisible(true);
       setPanelVisible(false);
       document.body.classList.remove('xr');
+      setToast3D(null);
       btn.textContent = 'Entrar em AR';
     });
   });
@@ -117,7 +127,7 @@ export async function initXR() {
         return;
       }
       if (held) return;
-      if (panelPress(ray())) return void buzz(controller, 0.2, 10);
+      if (panelPress(ray()) || tutorialPress(ray())) return void buzz(controller, 0.2, 10);
       held = controller;
       grab(ray());
       if (isPageDrag()) buzz(controller, 0.4, 30);

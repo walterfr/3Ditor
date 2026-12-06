@@ -9,14 +9,16 @@ import { LEVELS, type Level } from '../model/levels';
 import { fullText } from '../model/doc';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
+import { setSound, soundOn } from '../ui/sound';
 import type { PageView } from './view';
+import { noteMs } from '../ui/avisos';
 
 const BTN_W = 0.1;
 const BTN_H = 0.045;
 const GAP = 0.012;
 const COLS = 4;
 const FONT = 0.016; // ~1,6 cm
-const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
+export const PANEL_W = COLS * BTN_W + (COLS + 1) * GAP;
 
 // Filtro por nível no painel: um botão que cicla Tudo → só Parágrafo → só Período → Só soltos.
 const only = (level: Level) => (Object.keys(LEVELS) as Level[]).filter((l) => l !== level);
@@ -64,14 +66,16 @@ const BUTTONS: { label: string; run: () => void; enabled: () => boolean; text?: 
     enabled: () => true,
     text: () => `Filtro: ${FILTERS[filterIndex()]?.name ?? '…'}`,
   },
+  { label: '? Tutorial', run: () => document.getElementById('btn-tutorial')!.click(), enabled: () => true },
+  { label: 'Som', run: () => { setSound(!soundOn()); refresh(); }, enabled: () => true, text: () => `Som: ${soundOn() ? 'ligado' : 'desligado'}` },
 ];
 const ROWS = Math.ceil(BUTTONS.length / COLS);
-const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
+export const PANEL_H = 0.05 + ROWS * BTN_H + (ROWS + 1) * GAP;
 const sel = () => store.view.selection;
 const first = () => (sel()[0] ? store.doc.nodes[sel()[0]] : null);
 function canSplit() { const f = first(); return sel().length === 1 && !!f && !!LEVELS[f.level].next; }
 
-function roundedRect(w: number, h: number, r: number) {
+export function roundedRect(w: number, h: number, r: number) {
   const s = new THREE.Shape();
   const x = -w / 2;
   const y = -h / 2;
@@ -87,7 +91,7 @@ function roundedRect(w: number, h: number, r: number) {
   return new THREE.ShapeGeometry(s, 4);
 }
 
-function label(text: string, size: number) {
+export function label(text: string, size: number) {
   const t = new Text();
   t.font = interMedium;
   t.text = text;
@@ -100,7 +104,7 @@ function label(text: string, size: number) {
   return t;
 }
 
-const panel = new THREE.Group();
+export const panel = new THREE.Group();
 panel.visible = false;
 // Abaixo e à esquerda do conteúdo (que fica ~1,3 m à frente), virado para os olhos.
 panel.position.set(-0.5, -0.5, -0.9);
@@ -183,24 +187,35 @@ export function panelButtonPos(name: string) {
 }
 export const panelVisible = () => panel.visible;
 
-// Aviso 3D (no Quest o toast HTML não aparece): faixa acima do painel, some em 2 s. Fica visível
-// também no modo só gestos, quando o painel está escondido.
+// Aviso 3D (no Quest o toast HTML não aparece): faixa acima do painel, cresce para cima com o texto.
+// Cada aviso substitui o anterior; some em 2 s + 40 ms por letra (máx. 6 s). Erro = faixa vermelha.
+// Fica visível também no modo só gestos, quando o painel está escondido.
 const note = new THREE.Group();
 note.visible = false;
-note.add(new THREE.Mesh(roundedRect(PANEL_W, 0.05, 0.012), new THREE.MeshBasicMaterial({ color: 0x0f172a })));
+const noteMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
+const noteBg = new THREE.Mesh(roundedRect(PANEL_W, 0.05, 0.012), noteMat);
+note.add(noteBg);
 const noteText = label('', FONT);
+noteText.maxWidth = PANEL_W - 2 * GAP;
+noteText.textAlign = 'center';
 note.add(noteText);
 scene.add(note);
 let noteTimer = 0;
-export function showNote(msg: string) {
+export function showNote(msg: string, err = false) {
   panel.updateMatrixWorld();
-  note.position.copy(panel.localToWorld(new THREE.Vector3(0, PANEL_H / 2 + 0.04, 0)));
+  note.position.copy(panel.localToWorld(new THREE.Vector3(0, PANEL_H / 2 + 0.015, 0))); // base da faixa
   note.quaternion.copy(panel.quaternion);
+  noteMat.color.set(err ? 0xb91c1c : 0x0f172a);
   noteText.text = msg;
-  noteText.sync();
+  noteText.sync(() => {
+    const b = noteText.textRenderInfo?.blockBounds;
+    const h = Math.max(0.05, b ? b[3] - b[1] + 0.024 : 0.05);
+    noteBg.scale.y = h / 0.05;
+    noteBg.position.y = noteText.position.y = h / 2;
+  });
   note.visible = true;
   clearTimeout(noteTimer);
-  noteTimer = window.setTimeout(() => (note.visible = false), 2000);
+  noteTimer = window.setTimeout(() => (note.visible = false), noteMs(msg));
 }
 export const noteShown = () => (note.visible ? noteText.text : '');
 

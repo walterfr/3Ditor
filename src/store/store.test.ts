@@ -70,3 +70,17 @@ describe('persistência', () => {
     expect(() => parseSave(serialize(doc3, DEFAULT_VIEW))).toThrow(/posição de página/);
   });
 });
+
+describe('store: swap (tutorial)', () => {
+  it('troca documento e histórico e devolve tudo intacto', () => {
+    const store = createStore(createDoc());
+    const p = store.doc.pages[0].children[0];
+    store.commit((d) => split(d, p, vec(0, 0, 0)));
+    const mine = JSON.stringify(store.doc);
+    const saved = store.swap({ doc: createDoc([{ title: 'Ex', paragraphs: ['Oi.'] }]), past: [], future: [] });
+    expect(store.canUndo).toBe(false);
+    store.swap(saved);
+    expect(JSON.stringify(store.doc)).toBe(mine);
+    expect(store.undo()).toBe(true); // histórico do usuário voltou junto
+  });
+});

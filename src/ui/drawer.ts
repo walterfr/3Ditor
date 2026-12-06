@@ -107,7 +107,7 @@ function openPopup() {
 const copyMd = (nav: Navigator) =>
   nav.clipboard.writeText(toMarkdown(store.doc)).then(
     () => toast('Texto copiado para a área de transferência!'),
-    () => toast('Não foi possível copiar (permissão do navegador).'),
+    () => toast('Não foi possível copiar (permissão do navegador).', true),
   );
 function downloadMd() {
   download('texto-espacial-ar.md', toMarkdown(store.doc), 'text/markdown');

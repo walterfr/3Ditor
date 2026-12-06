@@ -8,6 +8,7 @@ import { blocks, pageView } from './view';
 import { actions, posOf, store, toast } from '../app';
 import { visibleIds } from '../model/doc';
 import { isEditing, isGestureMode, noteShown, panelButtonPos, panelVisible } from './xr-panel';
+import { tutorialButtonPos, tutorialStep } from '../ui/tutorial';
 import * as THREE from 'three';
 
 type Remote = { dispatch(method: string, params?: Record<string, unknown>): Promise<unknown> };
@@ -56,6 +57,8 @@ export async function runXRSelfTest(remote: Remote) {
 
     // Painel A: aponta para "Quebrar" com um parágrafo selecionado, depois "Desfazer".
     check('painel visível em AR', panelVisible());
+    toast('Projeto aberto. Ctrl+Z desfaz.');
+    check('aviso (toast) vira nota 3D no XR, Ctrl+Z → B', noteShown() === 'Projeto aberto. B desfaz.', noteShown());
     const para = [...blocks.keys()].find((k) => store.doc.nodes[k].level === 'paragraph');
     if (!para) throw new Error('nenhum parágrafo');
     actions.select([para]);
@@ -212,6 +215,22 @@ export async function runXRSelfTest(remote: Remote) {
     await palmTo(1);
     check('palma para cima de novo: volta o painel', !isGestureMode() && panelVisible());
     await step(remote.dispatch('set_input_mode', { mode: 'controller' }));
+
+    // Tutorial: "? Tutorial" no painel abre o cartão 3D num exemplo; Próximo avança; segurar B 1 s pula
+    // e devolve o documento exatamente como estava.
+    const mine = JSON.stringify(store.doc);
+    await press('? Tutorial');
+    check('tutorial: painel abre o exemplo', tutorialStep() === 0 && JSON.stringify(store.doc) !== mine);
+    const nx = tutorialButtonPos('Próximo');
+    await aimAt(R, nx);
+    await step(remote.dispatch('select', { device: R }));
+    await wait(300);
+    check('tutorial: Próximo no cartão 3D avança', tutorialStep() === 1, String(tutorialStep()));
+    await pad(4, 1);
+    await wait(1300);
+    await pad(4, 0);
+    await wait(200);
+    check('tutorial: segurar B 1 s pula e devolve o documento', tutorialStep() === -1 && JSON.stringify(store.doc) === mine);
 
     await renderer.xr.getSession()!.end();
     await wait(300);
