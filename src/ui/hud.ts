@@ -52,6 +52,12 @@ async function openFile(file: File) {
   }
 }
 
+/** Voa a câmera para a frente do bloco (botão Focar, clique no Texto Montado). */
+export function focusBlock(id: string) {
+  const p = posOf(id);
+  flyTo({ x: p.x, y: p.y + 0.3, z: p.z + 5.2 }, p, `Focar — ${pathOf(store.doc, id).at(-1)!.label}`);
+}
+
 export function initHud() {
   for (const mode of ['stack', 'side', 'cascade'] as const) {
     on(`btn-layout-${mode}`, () => { store.setView({ layout: mode }); fly(CAMERA[mode], LAYOUT_LABEL[mode]); });
@@ -73,8 +79,7 @@ export function initHud() {
   on('btn-cam-focus', () => {
     const [id] = store.view.selection;
     if (!id) return toast('Selecione um bloco para focar.');
-    const p = posOf(id);
-    flyTo({ x: p.x, y: p.y + 0.3, z: p.z + 5.2 }, p, `Focar — ${pathOf(store.doc, id).at(-1)!.label}`);
+    focusBlock(id);
   });
   on('btn-depth-focus', () => store.setView({ depthFocus: !store.view.depthFocus }));
   on('btn-theme-toggle', () => store.setView({ dark: !store.view.dark }));
