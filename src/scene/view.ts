@@ -83,16 +83,19 @@ export function sync(d: Doc, v: View) {
 
   // Microscópio: o resto da cena (páginas e blocos de fora) esmaece e não recebe clique.
   const micro = v.microscope && d.nodes[v.microscope] ? v.microscope : null;
-  for (const pv of pages.values()) pv.mesh.material.opacity = micro ? MICRO_DIM : 1;
+  const staging = !!stage.id && !stage.back; // palco: o resto da cena escurece e não recebe clique
+  for (const pv of pages.values()) pv.mesh.material.opacity = micro ? MICRO_DIM : staging ? STAGE_DIM : 1;
 
   // Blocos: cria antes de remover, para filhos nascerem na posição do pai
   const visible = visibleIds(d);
   const sel = new Set(v.selection);
+  if (stage.id && !visible.includes(stage.id)) { stage.id = null; placeholder.visible = false; }
   for (const id of visible) {
     const node = d.nodes[id];
     const bv = blocks.get(id) ?? createBlock(id, node);
     bv.node = node;
     bv.cap = micro && !within(d, id, micro) ? MICRO_HIDE : v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
+    if (staging && id !== stage.id) bv.cap = Math.min(bv.cap, STAGE_DIM);
     // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
     const text = (node.collapsed ? fullText(d, id) : node.text).trim();
     const pieces = node.collapsed ? pieceCount(d, id) : 0;
@@ -192,7 +195,7 @@ function flowItems(pageId: string, order: string[]) {
 
 function sizeOf(id: string) {
   const b = blocks.get(id);
-  const s = b?.card.size.w ? b.card.size : { w: 2, h: 0.8 }; // antes do 1º layout do texto
+  const s = stage.id === id && !stage.back ? stage.size : b?.card.size.w ? b.card.size : { w: 2, h: 0.8 }; // antes do 1º layout do texto; no palco, o lugar fica guardado
   return { w: s.w, h: s.h };
 }
 
@@ -374,6 +377,14 @@ function layoutPages() {
       const rel = (inStack.indexOf(idx) - front + inStack.length) % Math.max(1, inStack.length);
       pv.target.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
       pv.targetRot.set(0, 0, 0);
+    } else if (view.layout === 'side' && renderer.xr.isPresenting) {
+      // AR: cilindro em volta de quem vê (centro = olhos, a ~1,3 m da página do meio), cada página virada
+      // para os olhos. Passo = largura + vão; arco máximo de 160° — com muitas páginas o raio cresce.
+      const offset = idx - (count - 1) / 2;
+      const r = Math.max(ARC_R, (7.2 * (count - 1)) / THREE.MathUtils.degToRad(160));
+      const a = (offset * 7.2) / r;
+      pv.target.set(r * Math.sin(a), 0, ARC_R - r * Math.cos(a));
+      pv.targetRot.set(0, -a, 0);
     } else if (view.layout === 'side') {
       const offset = idx - (count - 1) / 2;
       pv.target.set(offset * 7.2, 0, -Math.abs(offset) * 1.1);
@@ -400,6 +411,7 @@ function layoutPages() {
   }
 }
 const SHELF_SCALE = 0.6;
+const ARC_R = 16.25; // raio do arco no AR, em unidades de página (1,3 m na escala 0,08 de xr.ts)
 const shelfOf = (p: Doc['pages'][number]) => (p.pose && 'shelf' in p.pose ? p.pose.shelf : 0);
 
 // ---------- páginas agarradas pela faixa do título ----------
@@ -462,6 +474,7 @@ export function tick() {
     const page = pages.get(b.node.pageId);
     if (b.node.anchored && page && !drag.ids.has(id)) b.obj.rotation.copy(page.mesh.rotation);
     else b.obj.rotation.y = THREE.MathUtils.lerp(b.obj.rotation.y, 0, 0.08);
+    if (stage.id === id) flyStage(b); // no palco a pose vem do voo (sobrepõe o que veio acima)
 
     if (tetherPos && tetherCol) {
       // Ancorado ou fora do contexto: segmento de comprimento zero (invisível)
@@ -520,6 +533,92 @@ export function camStep(d: number) {
   camTween = { pos: new THREE.Vector3(s.pos.x, s.pos.y, s.pos.z), look: new THREE.Vector3(s.look.x, s.look.y, s.look.z) };
   camHistory.onChange();
 }
+
+// ---------- palco: o bloco em edição voa para perto dos olhos ----------
+// Só visual: o bloco (mesh) sai do lugar; o doc não muda até o commit. Um tracejado marca o lugar.
+
+const STAGE_MS = 300;
+const STAGE_DIM = 0.4; // resto da cena: ~60% mais escuro
+export const stage = {
+  id: null as string | null,
+  back: false, // voltando para o lugar
+  t0: 0,
+  size: { w: 0, h: 0 }, // tamanho guardado no fluxo enquanto está no palco
+  from: new THREE.Vector3(),
+  fromQ: new THREE.Quaternion(),
+  to: new THREE.Vector3(),
+  toQ: new THREE.Quaternion(),
+};
+const placeholder = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineDashedMaterial({ color: 0xfacc15, dashSize: 0.18, gapSize: 0.12, transparent: true, opacity: 0.8 }));
+placeholder.visible = false;
+content.add(placeholder);
+
+/** Leva o bloco ao palco: no AR 0,6 m à frente na altura dos olhos (pose da cabeça); na tela, no centro, perto da câmera. */
+export function openStage(id: string) {
+  const b = blocks.get(id);
+  if (!b) return;
+  const xr = renderer.xr.isPresenting;
+  const eye = new THREE.Vector3();
+  const q = new THREE.Quaternion();
+  (xr ? renderer.xr.getCamera() : camera).matrixWorld.decompose(eye, q, new THREE.Vector3());
+  const dir = new THREE.Vector3(0, 0, -1).applyQuaternion(q);
+  let dist = 0.6;
+  if (xr) {
+    dir.setY(0).normalize(); // na altura dos olhos, virado para quem vê (só o giro horizontal da cabeça)
+    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(-dir.x, -dir.z));
+  } else {
+    // Perto o bastante para ficar grande (~60% da largura/altura da tela), sem passar disso.
+    const s = b.obj.scale.x;
+    const tan = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    dist = Math.max(4, (b.card.size.w * s) / (0.6 * tan * camera.aspect), (b.card.size.h * s) / (0.6 * tan));
+  }
+  content.updateMatrixWorld();
+  Object.assign(stage, { id, back: false, t0: performance.now(), size: { ...b.card.size } });
+  stage.from.copy(b.obj.position);
+  stage.fromQ.copy(b.obj.quaternion);
+  stage.to.copy(content.worldToLocal(eye.addScaledVector(dir, dist)));
+  stage.toQ.copy(q); // content não gira: quaternion do mundo = local
+  // Tracejado no lugar de origem, do tamanho do bloco.
+  const [w, h] = [b.card.size.w * b.obj.scale.x / 2 + 0.06, b.card.size.h * b.obj.scale.x / 2 + 0.06];
+  placeholder.geometry.setFromPoints([[-w, h], [w, h], [w, -h], [-w, -h], [-w, h]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
+  placeholder.computeLineDistances();
+  placeholder.position.copy(b.target);
+  placeholder.quaternion.copy(b.obj.quaternion);
+  placeholder.visible = true;
+  sync(doc, view);
+}
+
+/** Volta voando para o lugar (alvo atual: se o texto mudou, o fluxo já o reposicionou). */
+export function closeStage() {
+  const b = stage.id && blocks.get(stage.id);
+  placeholder.visible = false;
+  if (!b) return void (stage.id = null);
+  Object.assign(stage, { back: true, t0: performance.now() });
+  stage.from.copy(b.obj.position);
+  stage.fromQ.copy(b.obj.quaternion);
+  b.key = ''; // texto ao vivo (AR) é refeito pelo do doc
+  flowKey = ''; // o tamanho guardado deixa de valer
+  sync(doc, view);
+}
+
+/** Texto ao vivo no bloco do palco (AR: o teclado do sistema não mostra o que se digita). */
+export function stageText(text: string) {
+  const b = stage.id && blocks.get(stage.id);
+  if (b) restyle(b, '', true, text, 0);
+}
+
+function flyStage(b: BlockView) {
+  const k = Math.min(1, (performance.now() - stage.t0) / STAGE_MS);
+  const e = k * (2 - k);
+  const page = pages.get(b.node.pageId);
+  const home = b.node.anchored && page ? page.mesh.quaternion : new THREE.Quaternion();
+  b.obj.position.lerpVectors(stage.from, stage.back ? b.target : stage.to, e);
+  b.obj.quaternion.slerpQuaternions(stage.fromQ, stage.back ? home : stage.toQ, e);
+  if (stage.back && k === 1) { stage.id = null; b.animating = false; }
+}
+
+/** Refaz o layout das páginas (ex.: entrar/sair do AR muda o arco do Lado a Lado). */
+export const relayout = () => doc && sync(doc, view);
 
 /** Posição atual no mundo: do mesh (bloco visível) ou centro dos descendentes visíveis (nó expandido). */
 export function worldPos(d: Doc, id: string): Vec3 {

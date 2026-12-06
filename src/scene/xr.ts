@@ -4,16 +4,17 @@
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
 import { blockAt, cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
-import { belowPage, drag, hover, pageView } from './view';
-import { panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
+import { belowPage, drag, hover, pageView, relayout } from './view';
+import { cancelEdit, commitEdit, isEditing, panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
 import { actions, setToast3D, store } from '../app';
 import { forXR } from '../ui/avisos';
 import { skipTutorial, tutorialPress } from '../ui/tutorial';
 
 /** Vibração no controle que agiu (mãos não têm: o chamado vira nada). */
 type Ctrl = THREE.XRTargetRaySpace & { userData: { src?: XRInputSource } };
-const buzz = (c: Ctrl, strength: number, ms: number) =>
-  (c.userData.src?.gamepad?.hapticActuators as { pulse?(v: number, d: number): unknown }[] | undefined)?.[0]?.pulse?.(strength, ms);
+const pulse = (gp: Gamepad | undefined | null, strength: number, ms: number) =>
+  (gp?.hapticActuators as { pulse?(v: number, d: number): unknown }[] | undefined)?.[0]?.pulse?.(strength, ms);
+const buzz = (c: Ctrl, strength: number, ms: number) => pulse(c.userData.src?.gamepad, strength, ms);
 
 const pressed = new WeakMap<Gamepad, boolean[]>(); // estado anterior dos botões (borda de subida)
 const hands: THREE.XRHandSpace[] = [];
@@ -32,14 +33,18 @@ export function xrFrame() {
   if (!palmUp && up > 0.7) { palmUp = true; togglePanelMode(); }
   else if (palmUp && up < 0.3) palmUp = false;
   // Botões do controle (xr-standard): 4 = A/X edita o selecionado (sem seleção: bloco novo); 5 = B/Y desfaz.
+  // Editando (bloco no palco): A/X confirma, B/Y cancela.
   for (const src of renderer.xr.getSession()?.inputSources ?? []) {
     const gp = src.gamepad;
     if (!gp) continue;
     const before = pressed.get(gp) ?? [];
     const now = gp.buttons.map((b) => b.pressed);
     pressed.set(gp, now);
-    if (now[4] && !before[4]) startEdit(store.view.selection.length === 0);
-    if (now[5] && !before[5]) { bSince = performance.now(); const could = store.canUndo; actions.undo(); showNote(could ? 'Desfeito' : 'Nada para desfazer'); }
+    if (now[4] && !before[4]) {
+      if (isEditing()) commitEdit();
+      else { startEdit(store.view.selection.length === 0); if (isEditing()) setTimeout(() => pulse(gp, 0.3, 30), 300); } // vibra ao chegar no palco
+    } else if (now[5] && !before[5] && isEditing()) cancelEdit();
+    else if (now[5] && !before[5]) { bSince = performance.now(); const could = store.canUndo; actions.undo(); showNote(could ? 'Desfeito' : 'Nada para desfazer'); }
     else if (now[5] && bSince && performance.now() - bSince > 1000) { bSince = 0; skipTutorial(); }
   }
 }
@@ -81,6 +86,7 @@ export async function initXR() {
     setHelpersVisible(false);
     setPanelVisible(true);
     document.body.classList.add('xr');
+    relayout(); // Lado a Lado vira cilindro em volta de quem vê
     // Todo aviso vira nota 3D (Ctrl+Z → B); erro também vibra os controles.
     setToast3D((msg, err) => {
       showNote(forXR(msg), err);
@@ -93,6 +99,7 @@ export async function initXR() {
       setHelpersVisible(true);
       setPanelVisible(false);
       document.body.classList.remove('xr');
+      relayout();
       setToast3D(null);
       btn.textContent = 'Entrar em AR';
     });

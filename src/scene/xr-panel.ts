@@ -10,7 +10,7 @@ import { fullText } from '../model/doc';
 import { actions, store } from '../app';
 import { FRAME_LABEL, FRAME_THEMES } from '../store/store';
 import { setSound, soundOn } from '../ui/sound';
-import type { PageView } from './view';
+import { blocks, closeStage, openStage, stageText, type PageView } from './view';
 import { noteMs } from '../ui/avisos';
 
 const BTN_W = 0.1;
@@ -244,6 +244,9 @@ document.body.appendChild(input);
 let editing = false;
 let creating = false; // true: o texto vira um bloco novo (botão Novo)
 let original = '';
+// Dica sob o bloco no palco (unidades de página: o bloco vive em `content`, escala 0,08).
+const hint = label('A = Confirmar · B = Cancelar', 0.22);
+hint.color = 0xfde047;
 
 /**
  * Edita o bloco selecionado com o teclado do sistema (botão Editar ou A/X no controle), ou
@@ -256,22 +259,29 @@ export function startEdit(fresh = false) {
   original = input.value = fresh ? '' : f!.text;
   editing = true;
   input.focus();
+  if (!fresh) { // o bloco voa para o palco, à frente dos olhos
+    openStage(f!.id);
+    const b = blocks.get(f!.id);
+    if (b) { b.obj.add(hint); hint.position.set(0, -b.card.size.h / 2 - 0.35, 0.01); }
+  }
   show();
 }
 export const isEditing = () => editing;
-/** Grava se mudou. Chamado direto (Enter) e no blur: sem foco na janela o blur nem dispara. */
-function commitEdit() {
+/** Grava se mudou. Chamado direto (Enter/A) e no blur: sem foco na janela o blur nem dispara. */
+export function commitEdit() {
   if (!editing) return;
   editing = false;
   input.blur();
+  hint.removeFromParent();
   if (input.value.trim() && input.value !== original) (creating ? actions.addBlock : actions.edit)(input.value);
+  if (!creating) closeStage(); // volta voando para o lugar (com o texto novo, ou o de antes)
   show();
 }
-function cancelEdit() {
+export function cancelEdit() {
   input.value = original; // commit vê "sem mudança" e não grava
   commitEdit();
 }
-input.addEventListener('input', refresh);
+input.addEventListener('input', () => { refresh(); if (!creating) stageText(`${input.value}|`); });
 input.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitEdit(); }
   else if (e.key === 'Escape') { e.preventDefault(); cancelEdit(); }

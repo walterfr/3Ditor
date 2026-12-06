@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { actions, store, toast } from '../app';
 import { camera } from '../scene/setup';
-import { blocks } from '../scene/view';
+import { blocks, closeStage, openStage, stage } from '../scene/view';
 
 const $ = (id: string) => document.getElementById(id)!;
 const backdrop = $('modal-backdrop');
@@ -35,15 +35,21 @@ export function initModal() {
 }
 
 /**
- * Edição rápida: um campo de texto sobre o bloco selecionado, no tamanho que ele aparece na tela.
- * Enter ou clicar fora confirma (um commit, um Undo); Esc cancela; Shift+Enter quebra linha.
+ * Edição rápida no palco: o bloco voa (0,3 s) para o centro da tela, à frente da câmera; o campo de texto
+ * aparece sobre ele, no tamanho que ele tem lá. Enter, Ctrl+Enter ou clicar fora confirma (um commit, um
+ * Undo); Esc cancela; Shift+Enter quebra linha. Ao fechar, o bloco volta voando para o lugar.
  */
 // ponytail: overlay HTML só existe na tela 2D; em WebXR imersivo precisará de teclado/ditado na cena.
 export function editInline() {
   const [id] = store.view.selection;
   const b = id && blocks.get(id);
-  if (!b || store.view.selection.length !== 1) return;
+  if (!b || store.view.selection.length !== 1 || stage.id) return;
   if (store.doc.nodes[id].collapsed) return toast('Família recolhida: ▸ Expandir para editar as peças, ou Reagrupar (fixar).');
+  openStage(id);
+  setTimeout(() => fieldOn(id, b), 320); // depois do voo: o campo cobre o bloco já no palco
+}
+
+function fieldOn(id: string, b: NonNullable<ReturnType<typeof blocks.get>>) {
   const { w, h } = b.card.size;
   const k = b.obj.scale.x;
   const corner = (dx: number, dy: number) => {
@@ -56,19 +62,30 @@ export function editInline() {
   const field = document.createElement('textarea');
   field.value = store.doc.nodes[id].text.trim();
   field.setAttribute('aria-label', 'Editar texto do bloco');
-  field.className = 'fixed z-40 rounded-xl p-3 text-sm bg-slate-900/95 text-slate-50 border-2 border-sky-400 shadow-2xl resize-none focus:outline-none';
+  field.className = 'fixed z-40 rounded-xl p-3 text-xl leading-relaxed bg-slate-900 text-slate-50 border-2 border-amber-400 shadow-2xl resize-none focus:outline-none';
   Object.assign(field.style, {
     left: `${Math.min(x0, x1)}px`,
     top: `${Math.min(y0, y1)}px`,
     width: `${Math.max(180, Math.abs(x1 - x0))}px`,
     height: `${Math.max(56, Math.abs(y1 - y0))}px`,
   });
+  // Botões sob o campo (mousedown não tira o foco: o blur confirmaria antes do Cancelar).
+  const bar = document.createElement('div');
+  bar.className = 'fixed z-40 flex gap-2 text-xs font-semibold';
+  Object.assign(bar.style, { left: field.style.left, top: `${Math.max(y0, y1) + 8}px` });
+  bar.innerHTML = '<button class="rounded-lg px-2.5 py-1 bg-emerald-500 text-slate-900">Confirmar · Ctrl+Enter</button><button class="rounded-lg px-2.5 py-1 bg-slate-700 text-slate-100">Cancelar · Esc</button>';
+  const [ok, no] = bar.querySelectorAll('button');
+  bar.addEventListener('mousedown', (e) => e.preventDefault());
+  ok.addEventListener('click', () => finish(true));
+  no.addEventListener('click', () => finish(false));
   let done = false;
   const finish = (save: boolean) => {
     if (done) return;
     done = true;
     field.remove();
+    bar.remove();
     if (save && field.value.trim() !== store.doc.nodes[id]?.text.trim()) actions.edit(field.value);
+    closeStage(); // volta voando para o lugar guardado
   };
   field.addEventListener('keydown', (e) => {
     e.stopPropagation(); // atalhos globais (Espaço, Delete, W/S…) não valem enquanto digita
@@ -76,7 +93,7 @@ export function editInline() {
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(true); }
   });
   field.addEventListener('blur', () => finish(true));
-  document.body.append(field);
+  document.body.append(field, bar);
   field.focus();
   field.select();
 }

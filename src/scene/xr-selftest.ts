@@ -4,7 +4,7 @@
 // Resultado no console, num aviso e em window.xrTestReport.
 // ponytail: roda dentro da própria página; para CI, levar a mesma sequência para Playwright.
 import { content, renderer } from './setup';
-import { blocks, pageView } from './view';
+import { blocks, pageView, stage } from './view';
 import { actions, posOf, store, toast } from '../app';
 import { visibleIds } from '../model/doc';
 import { isEditing, isGestureMode, noteShown, panelButtonPos, panelVisible } from './xr-panel';
@@ -27,6 +27,16 @@ export async function runXRSelfTest(remote: Remote) {
     for (let i = 0; i < 50 && !renderer.xr.isPresenting; i++) await wait(100);
     check('sessão AR aberta', renderer.xr.isPresenting);
     check('cena em escala de metros', content.scale.x === 0.08 && document.body.classList.contains('xr'));
+
+    // Lado a Lado no AR: cilindro — todas as páginas à mesma distância dos olhos (~1,3 m), viradas para eles.
+    const layout0 = store.view.layout;
+    store.setView({ layout: 'side' });
+    const eye = content.localToWorld(new THREE.Vector3(0, 0, 16.25));
+    const ds = store.doc.pages.map((pg) => content.localToWorld(pageView(pg.id)!.target.clone()).distanceTo(eye));
+    check('Lado a Lado no AR: páginas à mesma distância (cilindro)', ds.length > 2 && Math.max(...ds) - Math.min(...ds) < 0.005 && Math.abs(ds[0] - 1.3) < 0.01, ds.map((d) => d.toFixed(3)).join(' '));
+    store.setView({ layout: layout0 });
+    for (let i = 0; i < 50 && store.doc.pages.some((pg) => pageView(pg.id)!.mesh.position.distanceTo(pageView(pg.id)!.target) > 0.05); i++) await wait(100);
+    await wait(500); // blocos acompanham
 
     const [id, b] = [...blocks].find(([k]) => store.doc.nodes[k].anchored) ?? [];
     if (!id || !b) throw new Error('nenhum bloco ancorado');
@@ -118,6 +128,37 @@ export async function runXRSelfTest(remote: Remote) {
     await pad(3, 0);
     check('botão A edita o selecionado', isEditing());
     document.querySelector('textarea[aria-label="Editar bloco"]')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await wait(500);
+
+    // Palco: A leva o bloco a ~0,6 m dos olhos; B cancela e ele volta ao lugar; A de novo confirma o texto.
+    const home = at(id);
+    const head = new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld);
+    await pad(3, 1);
+    await wait(500);
+    await pad(3, 0);
+    const near = at(id).distanceTo(head);
+    check('palco: A traz o bloco para perto dos olhos', isEditing() && stage.id === id && Math.abs(near - 0.6) < 0.08, `${near.toFixed(2)} m`);
+    const text0 = store.doc.nodes[id].text;
+    const sf = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Editar bloco"]')!;
+    sf.value = 'Texto que será cancelado.';
+    sf.dispatchEvent(new Event('input'));
+    await pad(4, 1);
+    await wait(500);
+    await pad(4, 0);
+    await wait(200);
+    check('palco: B cancela e o bloco volta ao lugar', !isEditing() && !stage.id && at(id).distanceTo(home) < 0.002 && store.doc.nodes[id].text === text0, `${at(id).distanceTo(home).toFixed(4)} m`);
+    await pad(3, 1);
+    await wait(400);
+    await pad(3, 0);
+    sf.value = 'Texto novo no palco.';
+    sf.dispatchEvent(new Event('input'));
+    await pad(3, 1);
+    await wait(600);
+    await pad(3, 0);
+    check('palco: A confirma o texto e o bloco volta para a página', !isEditing() && store.doc.nodes[id].text === 'Texto novo no palco.' && !stage.id && store.doc.nodes[id].anchored);
+    actions.undo();
+    check('palco: um Desfazer volta o texto', store.doc.nodes[id].text === text0);
+    for (let i = 0; i < 50 && [...blocks.values()].some((b) => b.obj.position.distanceTo(b.target) > 0.01); i++) await wait(100); // fluxo assenta
 
     const q = at(id);
     await aimAt(R, q);
