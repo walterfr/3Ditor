@@ -1,5 +1,6 @@
 // Barra superior, inspetor espacial e barra de ações.
 import { LEVELS, type Level } from '../model/levels';
+import { LAYERS, SNAP_BAND, snapSize } from '../model/layers';
 import { fullText, siblingsOf, type Doc } from '../model/doc';
 import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
@@ -23,6 +24,12 @@ const CAMERA: Record<Layout, [[number, number, number], [number, number, number]
 const D = CAMERA.stack[0][2];
 const zForSize = (id: string, s: number) => planeZ(id) + D * (1 - 1 / s);
 const sizeForZ = (id: string, z: number) => D / (D - (z - planeZ(id)));
+/** Z com ímã nas 3 camadas da página do bloco (`free` = Alt, sem ímã). */
+export const snapZ = (id: string, z: number, free = false) => zForSize(id, snapSize(sizeForZ(id, z), free));
+/** Leva a seleção para uma camada (um passo de Desfazer). */
+const toLayer = (s: number) => actions.moveTo(store.view.selection, (id) => ({ ...posOf(id), z: zForSize(id, s) }));
+/** Ímã do slider: mouse sem Alt. Teclado = livre (senão as setas nunca saem da faixa do ímã). */
+let magnet = true;
 const fly = ([p, l]: [[number, number, number], [number, number, number]], label: string) =>
   flyTo({ x: p[0], y: p[1], z: p[2] }, { x: l[0], y: l[1], z: l[2] }, label);
 const LAYOUT_LABEL: Record<Layout, string> = { stack: 'Empilhadas', side: 'Lado a Lado', cascade: 'Cascata' };
@@ -137,15 +144,31 @@ export function initHud() {
       if (b) actions.moveTo([id], () => ({ ...b.obj.position }));
     }, 'change');
   }
+  addEventListener('pointerdown', (e) => (magnet = !e.altKey), true);
+  addEventListener('pointermove', (e) => (magnet = !e.altKey), true);
+  addEventListener('keydown', () => (magnet = false), true);
   on('slider-scale', (e) => {
-    const v = parseFloat((e.target as HTMLInputElement).value);
+    const v = snapSize(parseFloat((e.target as HTMLInputElement).value), !magnet);
     store.view.selection.forEach((id) => preview(id, (m) => (m.position.z = zForSize(id, v))));
     $('val-scale').textContent = `${v.toFixed(2)}x`;
   }, 'input');
   on('slider-scale', () => actions.moveTo(store.view.selection, (id) => ({ ...blocks.get(id)!.obj.position })), 'change');
+  // Faixas claras no trilho = zona do ímã de cada camada.
+  const slider = $<HTMLInputElement>('slider-scale');
+  const pct = (s: number) => `${((s - +slider.min) / (+slider.max - +slider.min)) * 100}%`;
+  const track = 'rgba(148, 163, 184, 0.35)', band = 'rgba(56, 189, 248, 0.6)';
+  const stops = [...LAYERS].reverse().map((l) => `${track} ${pct(l.size - SNAP_BAND)}, ${band} ${pct(l.size - SNAP_BAND)} ${pct(l.size + SNAP_BAND)}, ${track} ${pct(l.size + SNAP_BAND)}`);
+  slider.style.background = `linear-gradient(90deg, ${stops.join(', ')})`;
+  for (const l of LAYERS) {
+    const b = document.createElement('button');
+    b.className = 'glass-btn py-1 rounded-lg text-[10px] font-medium';
+    b.textContent = `${l.label} ${String(l.size).replace('.', ',')}×`;
+    b.addEventListener('click', () => toLayer(l.size));
+    $('layer-buttons').append(b);
+  }
 
-  on('btn-bring-front', () => actions.setZ(2.2));
-  on('btn-send-back', () => actions.setZ(-4.5));
+  on('btn-bring-front', () => toLayer(LAYERS[0].size));
+  on('btn-send-back', () => toLayer(LAYERS[2].size));
   on('btn-anchor-page', actions.anchor);
 
   // Filtro por nível: um chip por nível + "Só soltos". Clique liga/desliga; clique direito = só este.
@@ -276,4 +299,5 @@ export function syncSliders() {
   const s = sizeForZ(id, p.z);
   $<HTMLInputElement>('slider-scale').value = s.toFixed(2);
   $('val-scale').textContent = `${s.toFixed(2)}x`;
+  [...$('layer-buttons').children].forEach((b, i) => b.classList.toggle('active', Math.abs(s - LAYERS[i].size) < 0.005));
 }

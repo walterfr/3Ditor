@@ -115,7 +115,6 @@ export const actions = {
     run((d) => place(d, sorted, drop.pageId, drop.ref, drop.side));
   },
   nudgeZ: (dz: number) => actions.moveTo(sel(), withZ((p) => p.z + dz)),
-  setZ: (z: number) => actions.moveTo(sel(), withZ(() => z)),
   anchor: () => {
     const [id] = sel();
     if (!id) return;
