@@ -4,14 +4,20 @@ import { renderer } from './setup';
 
 const AMBER = '#f59e0b';
 
-/** `extra` > 0 = página cheia: borda âmbar, selo "⚠ página cheia (+N)" e linha tracejada no fim da folha. */
-export function createPageTexture(title: string, dark: boolean, extra = 0) {
+/**
+ * `extra` > 0 = página cheia: borda âmbar, selo "⚠ página cheia (+N)" e linha tracejada no fim da folha.
+ * `h` = altura da folha em unidades (8 = normal; a alongada é mais alta): 160 px por unidade, até 4096 px.
+ */
+export function createPageTexture(title: string, dark: boolean, extra = 0, h = 8) {
+  const H = 160 * h;
+  const s = Math.min(1, 4096 / H); // teto de textura (Quest)
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 1280;
+  canvas.width = Math.round(1024 * s);
+  canvas.height = Math.round(H * s);
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(s, s);
   ctx.beginPath();
-  ctx.roundRect(12, 12, 1000, 1256, 36);
+  ctx.roundRect(12, 12, 1000, H - 24, 36);
   ctx.fillStyle = dark ? 'rgba(30, 41, 59, 0.34)' : 'rgba(255, 255, 255, 0.45)';
   ctx.fill();
   ctx.lineWidth = extra ? 8 : 4;
@@ -33,13 +39,13 @@ export function createPageTexture(title: string, dark: boolean, extra = 0) {
     ctx.setLineDash([18, 12]);
     ctx.lineWidth = 4;
     ctx.beginPath();
-    ctx.moveTo(40, 1240);
-    ctx.lineTo(984, 1240);
+    ctx.moveTo(40, H - 40);
+    ctx.lineTo(984, H - 40);
     ctx.stroke();
     ctx.setLineDash([]);
     ctx.font = '600 22px Inter, sans-serif';
     ctx.textAlign = 'right';
-    ctx.fillText('fim da folha', 984, 1226);
+    ctx.fillText('fim da folha', 984, H - 54);
     ctx.textAlign = 'left';
   }
   ctx.font = '600 26px Inter, sans-serif';

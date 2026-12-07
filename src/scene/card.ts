@@ -46,7 +46,8 @@ export interface Card {
   /** Tamanho atual do cartão em unidades do mundo (0 até o primeiro layout). */
   size: { w: number; h: number };
   /** Parâmetros atuais (o sync do texto é assíncrono e usa sempre os mais recentes). */
-  state: { level: Level; selected: boolean; dark: boolean; frame: FrameTheme; labels: boolean; pieces: number };
+  /** `wide` = multiplica a largura máxima (letra menor: o cartão encolhe pela escala e quebra a linha mais larga) */
+  state: { level: Level; selected: boolean; dark: boolean; frame: FrameTheme; labels: boolean; pieces: number; wide: number };
   /** Opacidade do halo do texto (temas B/C) antes do esmaecimento. */
   halo: number;
 }
@@ -70,14 +71,14 @@ export function createCard(id: string): Card {
   group.add(chrome);
   const slot = takeSlot();
   frames.setVisibleAt(slot, false); // até o primeiro layout
-  const card: Card = { group, chrome, label, body, slot, opacity: 1, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true, frame: 'lines', labels: true, pieces: 0 }, halo: 0 };
+  const card: Card = { group, chrome, label, body, slot, opacity: 1, size: { w: 0, h: 0 }, state: { level: 'paragraph', selected: false, dark: true, frame: 'lines', labels: true, pieces: 0, wide: 1 }, halo: 0 };
   setCardOpacity(card, 1);
   return card;
 }
 
 /** `pieces` > 0 = família recolhida: selo "› N PEÇAS" no rótulo e moldura tracejada. */
-export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean, frame: FrameTheme, labels: boolean, pieces = 0) {
-  card.state = { level, selected, dark, frame, labels, pieces };
+export function updateCard(card: Card, text: string, level: Level, selected: boolean, dark: boolean, frame: FrameTheme, labels: boolean, pieces = 0, wide = 1) {
+  card.state = { level, selected, dark, frame, labels, pieces, wide };
   const s = { ...SIZES[level], ...(frame === 'block' ? BLOCK_PAD[level] : {}) };
   const cfg = LEVELS[level];
   const inline = level === 'word' || level === 'syllable' || level === 'letter';
@@ -96,7 +97,7 @@ export function updateCard(card: Card, text: string, level: Level, selected: boo
   body.textAlign = inline ? 'center' : 'left';
   body.whiteSpace = inline ? 'nowrap' : 'normal';
   body.overflowWrap = 'break-word';
-  body.maxWidth = inline ? Infinity : (s.maxW - s.padX * 2) * U;
+  body.maxWidth = inline ? Infinity : (s.maxW * wide - s.padX * 2) * U;
   // Temas B/C: sem caixa, halo borrado em volta das letras (escuro ou na cor do nível).
   const halo = frame === 'halo' || frame === 'glow';
   body.outlineWidth = halo ? '6%' : 0;
@@ -127,7 +128,7 @@ function layout(card: Card) {
   const badge = st.pieces ? (block ? 24 : 18) : !st.labels ? 0 : block ? (inline ? 16 : 24) : inline ? 0 : 18;
   // ponytail: largura do selo estimada (~7,5 px por letra do rótulo); medir o label se precisar de exatidão.
   const labelW = st.pieces ? (card.label.text as string).length * 7.5 + 11 : 0;
-  const w = Math.max(sz.minW, labelW + sz.padX * 2, Math.min(sz.maxW, Math.ceil((x1 - x0) / U + sz.padX * 2 + 12)));
+  const w = Math.max(sz.minW, labelW + sz.padX * 2, Math.min(sz.maxW * st.wide, Math.ceil((x1 - x0) / U + sz.padX * 2 + 12)));
   const h = Math.ceil(Math.max(y1 - y0, sz.line * U) / U + sz.padY * 2 + badge);
 
   if (card.size.w !== w * U || card.size.h !== h * U) { card.size = { w: w * U, h: h * U }; cardLayoutVersion++; }

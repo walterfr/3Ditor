@@ -232,6 +232,7 @@ export function setTrash(pv: PageView | null, hot = false) {
   trash.visible = !!pv;
   if (!pv) return;
   if (trash.parent !== pv.mesh) pv.mesh.add(trash);
+  trash.position.y = 4 - pv.h - 2.1; // abaixo do fim da folha (a alongada é mais alta)
   trashMat.opacity = hot ? 0.45 : 0.12;
   trashText.color = hot ? 0xffffff : 0xfca5a5;
 }

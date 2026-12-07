@@ -3,32 +3,17 @@
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import ocrWorkerUrl from 'tesseract.js/dist/worker.min.js?url';
 import ocrCoreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
-import { importSections, joinLines } from '../model/doc';
+import { importSections, joinLines, paginate, type PdfMode } from '../model/doc';
 import { store, toast } from '../app';
-import type { TextContent } from 'pdfjs-dist/types/src/display/api';
+import { garbled, pageText } from './pdf-text';
 
 type Row = { s: 'wait' | 'run' | 'text' | 'ocr'; pct?: number };
 
 const $ = (id: string) => document.getElementById(id)!;
 const abs = (url: string) => new URL(url, location.href).href; // o worker do OCR roda a partir de um blob: precisa de URL absoluta
-const MIN_CHARS = 20; // menos que isso de texto digital = página escaneada
-
-/** Linhas pelo `hasEOL` ou pela mudança de y; salto vertical grande (> 1,8 × altura da letra) = linha em branco. */
-function pageText(items: TextContent['items']) {
-  let out = '';
-  let last: { y: number; h: number } | undefined;
-  for (const it of items) {
-    if (!('str' in it)) continue;
-    const y = it.transform[5];
-    if (last && Math.abs(y - last.y) > last.h / 2) {
-      if (!out.endsWith('\n')) out += '\n';
-      if (last.y - y > 1.8 * last.h) out += '\n';
-    }
-    out += it.str + (it.hasEOL ? '\n' : '');
-    if (it.str.trim()) last = { y, h: it.height || 10 };
-  }
-  return out;
-}
+const MODE_KEY = '3ditor:pdf-modo'; // última escolha; padrão = folhas grampeadas
+const MODES: PdfMode[] = ['folhas', 'alongada', 'menor'];
+const MIN_CHARS = 20; // menos que isso de texto digital = página escaneada (texto corrompido também vai para o OCR)
 
 export async function importPdf(file: File) {
   const panel = $('pdf-panel');
@@ -59,6 +44,13 @@ export async function importPdf(file: File) {
   $('pdf-title').textContent = `Lendo "${file.name}"…`;
   $('pdf-rows').innerHTML = '';
   $('pdf-bar').style.width = '0';
+  // Modo escolhido no próprio painel enquanto o PDF é lido; vale o que estiver marcado no fim.
+  const saved = localStorage.getItem(MODE_KEY) as PdfMode;
+  const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="pdf-mode"]')];
+  for (const r of radios) {
+    r.checked = r.value === (MODES.includes(saved) ? saved : 'folhas');
+    r.onchange = () => localStorage.setItem(MODE_KEY, r.value);
+  }
   panel.style.display = 'block';
 
   let ocr: import('tesseract.js').Worker | undefined;
@@ -81,7 +73,7 @@ export async function importPdf(file: File) {
       render();
       const page = await step(pdf.getPage(i + 1));
       let text = pageText((await step(page.getTextContent())).items);
-      if (text.replace(/\s/g, '').length >= MIN_CHARS) row.s = 'text';
+      if (text.replace(/\s/g, '').length >= MIN_CHARS && !garbled(text)) row.s = 'text';
       else {
         row.pct = 0;
         render();
@@ -111,7 +103,16 @@ export async function importPdf(file: File) {
     }
 
     const first = store.doc.pages.length;
-    const r = store.commit((d) => importSections(d, sections, file.name));
+    // Alguma página não cabe numa folha: o modo faz diferença — espera a escolha (PDF digital lê rápido demais).
+    if (sections.some((s) => paginate(s.paras).length > 1)) {
+      $('pdf-title').textContent = `"${file.name}" lido — ${n} ${n === 1 ? 'página' : 'páginas'}. Escolha o formato e importe.`;
+      const ok = $('btn-pdf-ok');
+      ok.style.display = '';
+      ok.focus();
+      await step(new Promise((res) => (ok.onclick = res)));
+    }
+    const mode = (radios.find((x) => x.checked)?.value ?? 'folhas') as PdfMode;
+    const r = store.commit((d) => importSections(d, sections, file.name, mode));
     if ('error' in r) return toast(r.error, true);
     store.setView({ activePage: first });
     const paras = sections.reduce((s, x) => s + x.paras.length, 0);
@@ -124,6 +125,7 @@ export async function importPdf(file: File) {
       : `"${file.name}": não foi possível ler o PDF (${msg}).`);
   } finally {
     panel.style.display = 'none';
+    $('btn-pdf-ok').style.display = 'none';
     ocr?.terminate();
     task?.destroy();
   }

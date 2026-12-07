@@ -45,6 +45,8 @@ export function parseSave(json: string): SaveFile {
     if (!p || !isStr(p.id) || !isStr(p.title) || !isIds(p.children)) fail('página malformada');
     const pose = p.pose as Record<string, unknown> | undefined;
     if (pose !== undefined && !(pose && (isVec(pose.pos) || Number.isFinite(pose.shelf)))) fail('posição de página malformada');
+    if ((p.stack !== undefined && !isStr(p.stack)) || (p.tall !== undefined && p.tall !== true)
+      || (p.k !== undefined && !(Number.isFinite(p.k) && p.k > 0 && p.k <= 1))) fail('formato de página malformado');
     p.children.forEach((id) => visit(id, null, p.id));
   }
   if (seen.size !== Object.keys(doc.nodes).length) fail('há nós soltos fora da árvore');

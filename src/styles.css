@@ -68,6 +68,16 @@
     transition: all 0.18s ease;
   }
 
+  /* Modo de importação do PDF (painel do PDF, sempre escuro) */
+  .pdf-mode-opt {
+    display: flex; flex-direction: column; gap: 2px; cursor: pointer;
+    padding: 6px 8px; border-radius: 10px; border: 1px solid #334155; color: #cbd5e1;
+  }
+  .pdf-mode-opt span { color: #64748b; }
+  .pdf-mode-opt:hover { border-color: #64748b; }
+  .pdf-mode-opt:has(input:checked) { border-color: #38bdf8; background: rgba(56, 189, 248, 0.16); color: #fff; }
+  .pdf-mode-opt:has(input:focus-visible) { outline: 2px solid #38bdf8; }
+
   body.theme-dark .glass-btn {
     background: rgba(255, 255, 255, 0.06);
     border: 1px solid rgba(255, 255, 255, 0.09);

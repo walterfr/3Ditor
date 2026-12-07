@@ -14,7 +14,7 @@ type PlaneMesh = THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
 /** `cap` = teto de opacidade: 1 normal; menor = fantasma (filtro por nível), sem clique e sem fio. */
 interface BlockView { obj: THREE.Group; card: Card; slot: number; key: string; target: THREE.Vector3; animating: boolean; node: TextNode; cap: number }
 /** `scale` = escala alvo (prateleira encolhe); o texto ancorado escala junto. */
-export interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler; scale: number }
+export interface PageView { mesh: PlaneMesh; key: string; target: THREE.Vector3; targetRot: THREE.Euler; scale: number; /** altura da folha (8; a alongada cresce para baixo, o topo fica em y = 4) */ h: number }
 
 export const blocks = new Map<string, BlockView>();
 const pages = new Map<string, PageView>();
@@ -67,9 +67,10 @@ export function sync(d: Doc, v: View) {
         new THREE.MeshBasicMaterial({ transparent: true, side: THREE.DoubleSide, depthWrite: false }),
       );
       content.add(mesh);
-      pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler(), scale: 1 };
+      pv = { mesh, key: '', target: new THREE.Vector3(), targetRot: new THREE.Euler(), scale: 1, h: PAGE_H };
       pages.set(p.id, pv);
     }
+    if (!p.tall) setHeight(pv, PAGE_H);
   }
   paintPages();
   layoutPages();
@@ -78,7 +79,7 @@ export function sync(d: Doc, v: View) {
   // Microscópio: o resto da cena (páginas e blocos de fora) esmaece e não recebe clique.
   const micro = v.microscope && d.nodes[v.microscope] ? v.microscope : null;
   const staging = !!stage.id && !stage.back; // palco: o resto da cena escurece e não recebe clique
-  for (const pv of pages.values()) pv.mesh.material.opacity = micro ? MICRO_DIM : staging ? STAGE_DIM : 1;
+  for (const [id, pv] of pages) pv.mesh.material.opacity = micro ? MICRO_DIM : staging ? STAGE_DIM : buried.has(id) ? BURIED_DIM : 1;
 
   // Blocos: cria antes de remover, para filhos nascerem na posição do pai
   const visible = visibleIds(d);
@@ -90,13 +91,14 @@ export function sync(d: Doc, v: View) {
     bv.node = node;
     bv.cap = micro && !within(d, id, micro) ? MICRO_HIDE : v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
     if (staging && id !== stage.id) bv.cap = Math.min(bv.cap, STAGE_DIM);
+    if (node.anchored && buried.has(node.pageId)) bv.cap = 0; // folha de trás do maço: o texto some
     // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
     const text = (node.collapsed ? fullText(d, id) : node.text).trim();
     const pieces = node.collapsed ? pieceCount(d, id) : 0;
-    const key = `${text}|${pieces}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}`;
+    const key = `${text}|${pieces}|${node.level}|${sel.has(id)}|${v.dark}|${v.frame}|${v.labels}|${node.anchored && kOf(node.pageId)}`;
     if (bv.key !== key) restyle(bv, key, sel.has(id), text, pieces);
     // Sem escala própria (node.scale é ignorado): o tamanho na tela vem só da distância. Só a prateleira encolhe.
-    bv.obj.scale.setScalar(node.anchored ? (pages.get(node.pageId)?.scale ?? 1) : 1);
+    bv.obj.scale.setScalar(node.anchored ? (pages.get(node.pageId)?.scale ?? 1) * kOf(node.pageId) : 1);
     targetOf(node, bv.target);
     if (!drag.ids.has(id)) bv.animating = true;
   }
@@ -110,15 +112,32 @@ export function sync(d: Doc, v: View) {
   rebuildTethers();
 }
 
+const PAGE_H = 8;
+const BURIED_DIM = 0.35;
+/** Folhas de trás de um maço grampeado (só a da frente mostra o texto e recebe encaixe). */
+const buried = new Set<string>();
+/** Escala da letra nos blocos ancorados da página (modo "letra menor" do PDF). */
+const kOf = (pageId: string) => doc.pages.find((p) => p.id === pageId)?.k ?? 1;
+/** Fim da folha (y local): linha "fim da folha" e lixeira ficam abaixo dele. */
+const bottomOf = (pv: PageView) => PAGE_H / 2 - pv.h;
+/** Troca a altura da folha (topo fixo em y = 4). Devolve se mudou. */
+function setHeight(pv: PageView, h: number) {
+  if (pv.h === h) return false;
+  pv.mesh.geometry.dispose();
+  pv.mesh.geometry = new THREE.PlaneGeometry(6.4, h).translate(0, (PAGE_H - h) / 2, 0);
+  pv.h = h;
+  return true;
+}
+
 /** Textura da página: título, tema e aviso de página cheia. */
 function paintPages() {
   for (const p of doc.pages) {
     const pv = pages.get(p.id)!;
     const extra = overflow.get(p.id)?.extra ?? 0;
-    const key = `${p.title}|${view.dark}|${extra}`;
+    const key = `${p.title}|${view.dark}|${extra}|${pv.h}`;
     if (pv.key === key) continue;
     pv.mesh.material.map?.dispose();
-    pv.mesh.material.map = createPageTexture(p.title, view.dark, extra);
+    pv.mesh.material.map = createPageTexture(p.title, view.dark, extra, pv.h);
     pv.mesh.material.needsUpdate = true;
     pv.key = key;
   }
@@ -143,7 +162,7 @@ function spawnPos(node: TextNode): THREE.Vector3 {
 }
 
 function restyle(bv: BlockView, key: string, selected: boolean, text: string, pieces: number) {
-  updateCard(bv.card, text, bv.node.level, selected, view.dark, view.frame, view.labels, pieces);
+  updateCard(bv.card, text, bv.node.level, selected, view.dark, view.frame, view.labels, pieces, bv.node.anchored ? 1 / kOf(bv.node.pageId) : 1);
   bv.key = key;
 }
 
@@ -219,11 +238,13 @@ function flowItems(pageId: string, order: string[]) {
 function sizeOf(id: string) {
   const b = blocks.get(id);
   const s = stage.id === id && !stage.back ? stage.size : b?.card.size.w ? b.card.size : { w: 2, h: 0.8 }; // antes do 1º layout do texto; no palco, o lugar fica guardado
-  return { w: s.w, h: s.h };
+  const k = b?.node.anchored ? kOf(b.node.pageId) : 1;
+  return { w: s.w * k, h: s.h * k };
 }
 
 /** Linhas centralizadas, quebrando pela largura da página. O encaixe em curso abre espaço (placeholder). */
 function layoutFlow() {
+  let grew = false;
   flowPos.clear();
   overflow.clear();
   ghosts.length = 0;
@@ -256,10 +277,12 @@ function layoutFlow() {
       row.push(it);
     }
     if (row.length) flush();
+    if (page.tall) { grew = setHeight(pages.get(page.id)!, Math.max(PAGE_H, Math.ceil((PAGE_H / 2 - y + 0.25) * 2) / 2)) || grew; continue; }
     let root = over[0];
     while (root && doc.nodes[root].parent) root = doc.nodes[root].parent!;
     if (root) overflow.set(page.id, { extra: over.length, keep: page.children.indexOf(root) });
   }
+  if (grew) layoutPages(); // folha alongada mudou de altura: a cascata e a prateleira abrem espaço
 }
 
 /** Chamado durante o arraste: acha a página sob o bloco agarrado e onde ele entraria no texto. */
@@ -274,7 +297,7 @@ export function updateDrop() {
   for (const [pageId, pv] of pages) {
     const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
     const local = lead.obj.position.clone().sub(pv.target).applyEuler(inv).divideScalar(pv.scale);
-    if (Math.abs(local.x) > 3.6 || local.y > 4.3 || local.y < -4.6 || Math.abs(local.z) > 1.2) continue;
+    if (buried.has(pageId) || Math.abs(local.x) > 3.6 || local.y > 4.3 || local.y < bottomOf(pv) - 0.6 || Math.abs(local.z) > 1.2) continue;
     const flow = flowItems(pageId, order);
     let index = flow.findIndex((id) => flowPos.has(id) && spatialCompare(local, flowPos.get(id)!) < 0);
     if (index < 0) index = flow.length;
@@ -464,9 +487,10 @@ function followDropLabel() {
 export function belowPage(): PageView | null {
   const lead = drag.id && blocks.get(drag.id);
   if (!lead) return null;
-  for (const pv of pages.values()) {
+  for (const [id, pv] of pages) {
     const local = lead.obj.position.clone().sub(pv.target).applyEuler(new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z)).divideScalar(pv.scale);
-    if (Math.abs(local.x) < 3.6 && local.y < -4.6 && local.y > -14 && Math.abs(local.z) < 1.2) return pv;
+    const y = local.y - bottomOf(pv);
+    if (!buried.has(id) && Math.abs(local.x) < 3.6 && y < -0.6 && y > -10 && Math.abs(local.z) < 1.2) return pv;
   }
   return null;
 }
@@ -501,49 +525,72 @@ function markMismatch() {
 }
 
 function layoutPages() {
-  const count = doc.pages.length;
+  // Lugares: páginas seguidas do mesmo maço (`stack`, folhas grampeadas) dividem um lugar só. No maço, a folha
+  // ativa fica na frente (senão a 1ª); as outras logo atrás, deslocadas, esmaecidas e sem texto (`buried`).
+  const slotsOf = (idx: number[]) => idx.reduce<number[][]>((acc, i) => {
+    const last = acc.at(-1);
+    const st = doc.pages[i].stack;
+    if (last && st && doc.pages[last[0]].stack === st) last.push(i); else acc.push([i]);
+    return acc;
+  }, []);
   // Pilha: só as páginas no layout contam (as da prateleira/soltas não deixam buraco). A da frente é a ativa.
   // ponytail: ordem da pilha = ordem do documento; devolver uma página fora de sequência não a põe
   // exatamente à frente da antiga ativa (precisaria de ordem de pilha própria, separada do texto).
-  const inStack = doc.pages.map((_, i) => i).filter((i) => !doc.pages[i].pose);
-  const front = Math.max(0, inStack.indexOf(view.activePage));
-  doc.pages.forEach((p, idx) => {
-    const pv = pages.get(p.id)!;
-    if (view.layout === 'stack') {
-      const rel = (inStack.indexOf(idx) - front + inStack.length) % Math.max(1, inStack.length);
-      pv.target.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
-      pv.targetRot.set(0, 0, 0);
+  const stack = view.layout === 'stack';
+  const slots = slotsOf(doc.pages.map((_, i) => i).filter((i) => !stack || !doc.pages[i].pose));
+  const count = slots.length;
+  const front = Math.max(0, slots.findIndex((sl) => sl.includes(view.activePage)));
+  const hOf = (sl: number[]) => Math.max(...sl.map((i) => pages.get(doc.pages[i].id)!.h));
+  let cascadeY = 1.5;
+  buried.clear();
+  slots.forEach((sl, si) => {
+    const base = new THREE.Vector3();
+    const rot = new THREE.Euler();
+    if (stack) {
+      const rel = (si - front + count) % Math.max(1, count);
+      base.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
     } else if (view.layout === 'side' && renderer.xr.isPresenting) {
       // AR: cilindro em volta de quem vê (centro = olhos, a ~1,3 m da página do meio), cada página virada
       // para os olhos. Passo = largura + vão; arco máximo de 160° — com muitas páginas o raio cresce.
-      const offset = idx - (count - 1) / 2;
+      const offset = si - (count - 1) / 2;
       const r = Math.max(ARC_R, (7.2 * (count - 1)) / THREE.MathUtils.degToRad(160));
       const a = (offset * 7.2) / r;
-      pv.target.set(r * Math.sin(a), 0, ARC_R - r * Math.cos(a));
-      pv.targetRot.set(0, -a, 0);
+      base.set(r * Math.sin(a), 0, ARC_R - r * Math.cos(a));
+      rot.set(0, -a, 0);
     } else if (view.layout === 'side') {
-      const offset = idx - (count - 1) / 2;
-      pv.target.set(offset * 7.2, 0, -Math.abs(offset) * 1.1);
-      pv.targetRot.set(0, -offset * 0.16, 0);
+      const offset = si - (count - 1) / 2;
+      base.set(offset * 7.2, 0, -Math.abs(offset) * 1.1);
+      rot.set(0, -offset * 0.16, 0);
     } else {
-      pv.target.set(0, -idx * 8.8 + 1.5, 0);
-      pv.targetRot.set(0, 0, 0);
+      base.set(0, cascadeY, 0);
+      cascadeY -= hOf(sl) + 0.8; // folha alongada empurra as de baixo
     }
-    pv.scale = 1;
+    const top = Math.max(0, sl.indexOf(view.activePage));
+    sl.forEach((idx, k) => {
+      const j = (k - top + sl.length) % sl.length;
+      const pv = pages.get(doc.pages[idx].id)!;
+      pv.target.copy(base).add(new THREE.Vector3(0.22 * j, -0.22 * j, -0.12 * j).applyEuler(rot));
+      pv.targetRot.copy(rot);
+      pv.scale = 1;
+      if (j) buried.add(doc.pages[idx].id);
+    });
   });
   // Páginas tiradas do layout: soltas onde foram largadas, ou na prateleira (coluna à esquerda, menores).
   const free = doc.pages.filter((p) => !p.pose).map((p) => pages.get(p.id)!.target.x);
   const shelfX = Math.min(0, ...free) - 3.2 - SHELF_SCALE * 3.2 - 0.8;
   const shelved = doc.pages.filter((p) => p.pose && 'shelf' in p.pose).sort((a, b) => shelfOf(a) - shelfOf(b));
+  let shelfY = 2.4;
+  for (const p of shelved) {
+    pages.get(p.id)!.target.set(shelfX, shelfY, 0);
+    shelfY -= (pages.get(p.id)!.h * SHELF_SCALE + 0.4);
+  }
   for (const p of doc.pages) {
     const pv = pages.get(p.id)!;
     if (!p.pose) continue;
+    buried.delete(p.id);
     pv.targetRot.set(0, 0, 0);
     if ('pos' in p.pose) pv.target.set(p.pose.pos.x, p.pose.pos.y, p.pose.pos.z);
-    else {
-      pv.target.set(shelfX, 2.4 - shelved.indexOf(p) * (8 * SHELF_SCALE + 0.4), 0);
-      pv.scale = SHELF_SCALE;
-    }
+    else pv.scale = SHELF_SCALE;
   }
 }
 const SHELF_SCALE = 0.6;
@@ -775,11 +822,11 @@ export function worldPos(d: Doc, id: string): Vec3 {
 export function nearestPage(pos: Vec3): { pageId: string; offset: Vec3 } {
   const p = new THREE.Vector3(pos.x, pos.y, pos.z);
   let best: [string, PageView] | null = null;
-  for (const e of pages) if (!best || e[1].mesh.position.distanceTo(p) < best[1].mesh.position.distanceTo(p)) best = e;
+  for (const e of pages) if (!buried.has(e[0]) && (!best || e[1].mesh.position.distanceTo(p) < best[1].mesh.position.distanceTo(p))) best = e;
   const [pageId, pv] = best!;
   const inv = new THREE.Euler(-pv.targetRot.x, -pv.targetRot.y, -pv.targetRot.z);
   const rel = p.sub(pv.mesh.position).applyEuler(inv).divideScalar(pv.scale);
-  return { pageId, offset: vec(THREE.MathUtils.clamp(rel.x, -2.2, 2.2), THREE.MathUtils.clamp(rel.y, -3.2, 2.8), 0.15) };
+  return { pageId, offset: vec(THREE.MathUtils.clamp(rel.x, -2.2, 2.2), THREE.MathUtils.clamp(rel.y, bottomOf(pv) + 0.8, 2.8), 0.15) };
 }
 
 /** Prévia ao vivo (sliders): move o mesh sem commit. */

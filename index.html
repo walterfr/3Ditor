@@ -308,9 +308,18 @@
   <!-- Progresso da importação de PDF (ui/pdf.ts) -->
   <div id="pdf-panel" class="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-50 w-96 max-w-[calc(100vw-2rem)] rounded-2xl border border-slate-700 bg-slate-900 p-4 text-slate-100 shadow-2xl" style="display: none">
     <div id="pdf-title" class="text-sm font-bold mb-2"></div>
+    <fieldset id="pdf-mode" class="mb-3 text-xs">
+      <legend class="text-slate-400 mb-1">Cada página do PDF vira 1 página do app — se não couber numa folha:</legend>
+      <div class="grid grid-cols-3 gap-1.5">
+        <label class="pdf-mode-opt" title="A página do PDF vira um maço de folhas juntas; clique no título para folhear"><input type="radio" name="pdf-mode" value="folhas" class="sr-only" /><b>Folhas grampeadas</b><span>maço de folhas</span></label>
+        <label class="pdf-mode-opt" title="A folha cresce para baixo até caber a página inteira"><input type="radio" name="pdf-mode" value="alongada" class="sr-only" /><b>Folha alongada</b><span>cresce para baixo</span></label>
+        <label class="pdf-mode-opt" title="O texto encolhe para caber numa folha normal (fica pequeno no Quest)"><input type="radio" name="pdf-mode" value="menor" class="sr-only" /><b>Letra menor</b><span>só nesta página</span></label>
+      </div>
+    </fieldset>
     <div class="h-2 rounded bg-slate-800 overflow-hidden mb-3"><div id="pdf-bar" class="h-full bg-sky-400"></div></div>
     <div id="pdf-rows" class="text-xs text-slate-300 max-h-64 overflow-y-auto"></div>
     <button id="btn-pdf-cancel" class="mt-3 px-3 py-1.5 rounded-xl text-xs font-bold border border-slate-600 hover:bg-slate-800">Cancelar</button>
+    <button id="btn-pdf-ok" class="mt-3 ml-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-sky-500 text-slate-950 hover:bg-sky-400" style="display: none">Importar</button>
   </div>
 
   <!-- Toast de Notificação -->

@@ -137,7 +137,7 @@ export function leavePageText() { pageDrag.keepText = false; }
 
 function grabPage(id: string, keepText: boolean) {
   const now = performance.now();
-  if (lastPage.id === id && now - lastPage.t < 320) {
+  if (lastPage.id === id && now - lastPage.t < 320 && isPosed(id)) { // fora do lugar; no lugar, cliques seguidos folheiam o maço
     lastPage = { id: '', t: 0 };
     actions.restorePage(id);
     return;
@@ -177,13 +177,24 @@ function dragPage(ray: THREE.Ray) {
   pushFront(isPosed(pageDrag.id!) && inCenter(pv.target));
 }
 
+/** Clique (sem arrastar) no título de uma folha grampeada: a folha seguinte do maço vem para a frente. */
+function flipSheet(id: string) {
+  const ps = store.doc.pages;
+  const st = ps.find((p) => p.id === id)?.stack;
+  if (!st || isPosed(id)) return;
+  const sheets = ps.flatMap((p, j) => (p.stack === st && !p.pose ? [j] : []));
+  const cur = Math.max(0, sheets.indexOf(store.view.activePage));
+  store.setView({ activePage: sheets[(cur + 1) % sheets.length] });
+}
+
 function releasePage() {
   const id = pageDrag.id!;
   const pv = pageView(id);
   pageDrag.id = null;
   controls.enabled = true;
   pushFront(false);
-  if (!pv || !pageDrag.moved) return;
+  if (pv && !pageDrag.moved) return flipSheet(id);
+  if (!pv) return;
   const at = pv.target;
   if (inCenter(at)) {
     if (isPosed(id)) return actions.dockPage(id); // volta para a pilha como a da frente

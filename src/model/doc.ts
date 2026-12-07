@@ -24,7 +24,13 @@ export interface TextNode {
 
 /** Página tirada do layout: solta onde foi largada (`pos`) ou na prateleira (`shelf` = ordem de chegada). */
 export type PagePose = { pos: Vec3 } | { shelf: number };
-export interface Page { id: string; title: string; children: string[]; pose?: PagePose }
+/**
+ * Formato das páginas importadas de PDF (1 página do PDF = 1 página): `stack` = folhas grampeadas (páginas com o
+ * mesmo `stack` ocupam um lugar só, uma atrás da outra); `tall` = folha alongada (cresce para baixo até caber);
+ * `k` = letra menor só nesta página (escala dos blocos ancorados).
+ */
+export interface Page { id: string; title: string; children: string[]; pose?: PagePose; stack?: string; tall?: true; k?: number }
+export type PdfMode = 'folhas' | 'alongada' | 'menor';
 export interface Doc { pages: Page[]; nodes: Record<string, TextNode> }
 
 export type Result = { select: string[]; msg?: string } | { error: string };
@@ -424,17 +430,25 @@ export const joinLines = (text: string) => text.replace(/\r\n?/g, '\n').split(/\
 /** Acrescenta o texto como páginas novas no fim (títulos das seções; página cheia continua em "Título (2)"). */
 export const importText = (doc: Doc, text: string, name: string) => importSections(doc, parseText(text), name);
 
-/** Seções já separadas (ex.: uma por página do PDF) → páginas novas no fim. */
-export function importSections(doc: Doc, sections: { title: string | null; paras: string[] }[], name: string): Result {
+/**
+ * Seções já separadas (ex.: uma por página do PDF) → páginas novas no fim. Sem `mode`, seção que não cabe continua
+ * em "Título (2)"; com `mode` (PDF), cada seção vira 1 página: folhas grampeadas, folha alongada ou letra menor.
+ */
+export function importSections(doc: Doc, sections: { title: string | null; paras: string[] }[], name: string, mode?: PdfMode): Result {
   if (!sections.length) return { error: `"${name}" não tem texto para importar.` };
   const base = name.replace(/\.[^.]+$/, '') || 'Texto importado';
   let part = 0;
   let pages = 0;
   let paras = 0;
   for (const s of sections) {
-    paginate(s.paras).forEach((chunk, i) => {
-      const title = s.title ? (i ? `${s.title} (${i + 1})` : s.title) : `${base} — parte ${++part}`;
-      addPageTo(doc, title, chunk, 1.6, 2.2);
+    const chunks = mode && mode !== 'folhas' ? [s.paras] : paginate(s.paras);
+    const stack = mode && chunks.length > 1 ? uid() : undefined;
+    chunks.forEach((chunk, i) => {
+      const title = s.title ? (stack ? `${s.title} · folha ${i + 1}/${chunks.length}` : i ? `${s.title} (${i + 1})` : s.title) : `${base} — parte ${++part}`;
+      const page = addPageTo(doc, title, chunk, 1.6, 2.2);
+      if (stack) page.stack = stack;
+      if (mode === 'alongada' && fitScale(chunk) < 1) page.tall = true;
+      if (mode === 'menor' && fitScale(chunk) < 1) page.k = fitScale(chunk);
       pages++;
       paras += chunk.length;
     });
@@ -452,7 +466,7 @@ export function repaginate(doc: Doc, pageId: string, fits: number): Result {
   if (!page || fits < 1 || fits >= page.children.length) return { error: 'Nada a repaginar: a página não está cheia.' };
   const m = page.title.match(/^(.*) \((\d+)\)$/);
   const title = m ? `${m[1]} (${+m[2] + 1})` : `${page.title} (2)`;
-  const next = doc.pages.find((p) => p.title === title) ?? { id: uid(), title, children: [] };
+  const next = doc.pages.find((p) => p.title === title) ?? { id: uid(), title, children: [], ...(page.stack && { stack: page.stack }), ...(page.k && { k: page.k }) };
   if (!doc.pages.includes(next)) doc.pages.splice(i + 1, 0, next);
   const moved = page.children.splice(fits);
   moved.forEach((id) => setPage(doc, id, next.id));
@@ -476,6 +490,13 @@ export function resetPage(doc: Doc, pageIndex: number): Result {
 // texto renderizado. Encher a página depois (encaixes): ⤵ Repaginar (pelo fluxo real, ver view.ts).
 const PAGE_LINES = 20;
 const paraLines = (t: string) => Math.ceil(t.length / 46) + 2; // +2 ≈ rótulo, margens e espaço entre cartões
+
+/** Escala da letra (passos de 0,05, mín. 0,4) para os parágrafos caberem numa folha: letra k× = k× mais letras por linha, linhas k× mais baixas. */
+export function fitScale(paras: string[]) {
+  let k = 1;
+  while (k > 0.4 && paras.reduce((s, p) => s + Math.ceil((p.length * k) / 46) + 2, 0) * k > PAGE_LINES) k = Math.round((k - 0.05) * 100) / 100;
+  return k;
+}
 
 /** Distribui parágrafos em páginas sem estourar a altura; parágrafo maior que uma página fica sozinho. */
 export function paginate(paras: string[]): string[][] {

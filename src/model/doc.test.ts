@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fullText, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fitScale, fullText, importSections, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 import { parseSave, serialize } from '../store/persistence';
@@ -315,5 +315,44 @@ describe('página cheia → repaginar', () => {
     const p = doc.pages[0];
     expect('error' in repaginate(doc, p.id, p.children.length)).toBe(true);
     expect('error' in repaginate(doc, p.id, 0)).toBe(true);
+  });
+});
+
+describe('PDF: 1 página do PDF = 1 página do app', () => {
+  const long = 'x'.repeat(300); // 9 linhas: 2 por folha
+  const sec = [{ title: 'pág. 1', paras: [long, long, long] }, { title: 'pág. 2', paras: ['curta'] }];
+  const run = (mode: Parameters<typeof importSections>[3]) => {
+    const doc: Doc = { pages: [], nodes: {} };
+    expect('error' in importSections(doc, sec, 'a.pdf', mode)).toBe(false);
+    return doc.pages;
+  };
+  it('folhas grampeadas: as folhas da mesma página dividem um maço; página que cabe fica sozinha', () => {
+    const ps = run('folhas');
+    expect(ps.map((p) => p.title)).toEqual(['pág. 1 · folha 1/2', 'pág. 1 · folha 2/2', 'pág. 2']);
+    expect(ps[0].stack).toBeTruthy();
+    expect(ps[1].stack).toBe(ps[0].stack);
+    expect(ps[2].stack).toBeUndefined();
+  });
+  it('folha alongada e letra menor: 1 folha por página; só a que não cabe muda', () => {
+    const tall = run('alongada');
+    expect(tall.map((p) => [p.title, p.children.length, p.tall])).toEqual([['pág. 1', 3, true], ['pág. 2', 1, undefined]]);
+    const small = run('menor');
+    expect(small[0].k).toBe(fitScale([long, long, long]));
+    expect(small[0].k).toBeLessThan(1);
+    expect(small[1].k).toBeUndefined();
+  });
+  it('fitScale: cabe = 1; não cabe encolhe até caber, mínimo 0,4', () => {
+    expect(fitScale(['curta'])).toBe(1);
+    const k = fitScale([long, long, long]);
+    expect([long, long, long].reduce((s, p) => s + Math.ceil((p.length * k) / 46) + 2, 0) * k).toBeLessThanOrEqual(20);
+    expect(fitScale(Array(50).fill(long))).toBe(0.4);
+  });
+  it('sem modo (.txt/.md): continua em "Título (2)" como antes; arquivo salvo guarda o formato', () => {
+    expect(run(undefined).map((p) => p.title)).toEqual(['pág. 1', 'pág. 1 (2)', 'pág. 2']);
+    const doc: Doc = { pages: [], nodes: {} };
+    importSections(doc, sec, 'a.pdf', 'folhas');
+    importSections(doc, sec, 'a.pdf', 'menor');
+    const back = parseSave(serialize(doc, DEFAULT_VIEW)).doc;
+    expect(back.pages.map((p) => [!!p.stack, p.k ?? 1])).toEqual(doc.pages.map((p) => [!!p.stack, p.k ?? 1]));
   });
 });
