@@ -42,7 +42,7 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 - **Barra de cima, linha 2:**
   - câmera: ◀ ▶ histórico, Ver Tudo, Focar, Resetar;
   - aparência: Foco Z, AR Claro / Espaço Escuro, Moldura, Rótulos;
-  - Entrar em AR, Som, **?** (tutorial);
+  - Entrar em AR, Som, **?** (tutorial), **</>** (código-fonte no GitHub, licença AGPL-3.0);
   - ↶ ↷, Salvar .json, Abrir…, + Novo Bloco, 🎤 Ditar, Ver Texto Montado.
 - **Inspetor Espacial** (direita): caminho do bloco, posição X/Y/Z, camada, tamanho e as ações de estrutura. O botão **−** recolhe o painel.
 - **Barra de ações** (embaixo): Quebrar, Microscópio, Recolher, Expandir, Reagrupar, Unir, Aplicar Ordem Espacial, Editar, Excluir.
