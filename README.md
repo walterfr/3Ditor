@@ -48,3 +48,7 @@ Escaneie o QR code no app do seu banco, ou use a chave **copia e cola** abaixo:
 ```
 00020101021126400014br.gov.bcb.pix0118walterfr@gmail.com5204000053039865802BR5915WALTER REBOUCAS6009FORTALEZA62070503***63045603
 ```
+
+## Licença
+
+[AGPL-3.0](LICENSE). Você pode usar, estudar, modificar e redistribuir o 3Ditor; quem publicar uma versão modificada — inclusive como site — precisa abrir o código dela sob a mesma licença.

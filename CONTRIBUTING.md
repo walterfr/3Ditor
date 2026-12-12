@@ -81,3 +81,7 @@ Cada push na `main` publica o site no GitHub Pages automaticamente.
 - **Nunca** faça commit de tokens, chaves ou arquivos pessoais (como PDFs de terceiros usados em testes).
 - O app não tem servidor: o texto fica no navegador de quem usa. Mantenha assim. Funções que enviam texto para fora (como o ditado do Chrome) precisam deixar isso claro na interface e no manual.
 - Se encontrar uma vulnerabilidade, prefira reportar de forma privada ao mantenedor antes de abrir uma issue pública.
+
+## Licença
+
+Ao contribuir, você concorda que sua contribuição será licenciada sob a mesma licença do projeto ([AGPL-3.0](LICENSE)).

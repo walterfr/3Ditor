@@ -248,3 +248,4 @@ npm run test:xr    # autoteste AR num Quest 3 emulado
 - Parâmetros de endereço: `?xr-emulador` (Quest emulado) e `?stress` (mede o custo do documento quebrado até letras).
 - Publicação: cada push na `main` publica no GitHub Pages.
 - Quer contribuir? Veja [CONTRIBUTING.md](CONTRIBUTING.md).
+- Licença: [AGPL-3.0](LICENSE) — versões modificadas publicadas (inclusive como site) precisam abrir o código.
