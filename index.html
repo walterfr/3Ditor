@@ -224,6 +224,8 @@
   <div id="region-layer" class="fixed inset-0 z-30 pointer-events-none" style="display: none"></div>
 
   <!-- Ordem ao soltar (encaixe em curso numa página; só PC — hud.ts) -->
+  <!-- Mapa da fita (Lado a Lado): um traço por página; clique = pular (ui/hud.ts) -->
+  <nav id="strip-map" aria-label="Mapa da fita de páginas" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-xl px-2.5 py-2 items-end gap-[3px] max-w-[90vw] flex-wrap justify-center" style="display: none"></nav>
   <div id="drop-strip" class="fixed bottom-28 left-1/2 -translate-x-1/2 z-30 glass-panel rounded-xl px-3 py-2 w-max max-w-[min(40rem,90vw)] pointer-events-none" style="display: none">
     <div class="text-[10px] font-semibold uppercase tracking-wide opacity-60">Ordem ao soltar</div>
     <div id="drop-strip-text" class="text-xs leading-relaxed line-clamp-2"></div>

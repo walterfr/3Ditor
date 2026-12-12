@@ -79,7 +79,7 @@ export function sync(d: Doc, v: View) {
   // Microscópio: o resto da cena (páginas e blocos de fora) esmaece e não recebe clique.
   const micro = v.microscope && d.nodes[v.microscope] ? v.microscope : null;
   const staging = !!stage.id && !stage.back; // palco: o resto da cena escurece e não recebe clique
-  for (const [id, pv] of pages) pv.mesh.material.opacity = micro ? MICRO_DIM : staging ? STAGE_DIM : buried.has(id) ? BURIED_DIM : 1;
+  for (const [id, pv] of pages) pv.mesh.material.opacity = (micro ? MICRO_DIM : staging ? STAGE_DIM : buried.has(id) ? BURIED_DIM : 1) * (fade.get(id) ?? 1);
 
   // Blocos: cria antes de remover, para filhos nascerem na posição do pai
   const visible = visibleIds(d);
@@ -92,6 +92,7 @@ export function sync(d: Doc, v: View) {
     bv.cap = micro && !within(d, id, micro) ? MICRO_HIDE : v.hidden.includes(node.level) || (v.looseOnly && node.anchored) ? GHOST : 1;
     if (staging && id !== stage.id) bv.cap = Math.min(bv.cap, STAGE_DIM);
     if (node.anchored && buried.has(node.pageId)) bv.cap = 0; // folha de trás do maço: o texto some
+    if (node.anchored && (fade.get(node.pageId) ?? 1) < 1) bv.cap = Math.min(bv.cap, fade.get(node.pageId)!); // fita: bordas esmaecem, sem clique
     // Recolhido: texto atual das peças + selo "N peças" (moldura tracejada).
     const text = (node.collapsed ? fullText(d, id) : node.text).trim();
     const pieces = node.collapsed ? pieceCount(d, id) : 0;
@@ -524,43 +525,67 @@ function markMismatch() {
   dots.instanceMatrix.needsUpdate = true;
 }
 
-function layoutPages() {
-  // Lugares: páginas seguidas do mesmo maço (`stack`, folhas grampeadas) dividem um lugar só. No maço, a folha
-  // ativa fica na frente (senão a 1ª); as outras logo atrás, deslocadas, esmaecidas e sem texto (`buried`).
-  const slotsOf = (idx: number[]) => idx.reduce<number[][]>((acc, i) => {
+/**
+ * Lugares do layout: páginas seguidas do mesmo maço (`stack`, folhas grampeadas) dividem um lugar só.
+ * Na pilha e na fita, só as páginas no layout contam (as da prateleira/soltas não deixam buraco).
+ */
+export function slotsOf(d: Doc, layout: View['layout']) {
+  return d.pages.map((_, i) => i).filter((i) => layout === 'cascade' || !d.pages[i].pose).reduce<number[][]>((acc, i) => {
     const last = acc.at(-1);
-    const st = doc.pages[i].stack;
-    if (last && st && doc.pages[last[0]].stack === st) last.push(i); else acc.push([i]);
+    const st = d.pages[i].stack;
+    if (last && st && d.pages[last[0]].stack === st) last.push(i); else acc.push([i]);
     return acc;
   }, []);
-  // Pilha: só as páginas no layout contam (as da prateleira/soltas não deixam buraco). A da frente é a ativa.
+}
+/** Página ativa depois de andar `n` lugares na fita/pilha (um maço = 1 lugar), sem passar das pontas. */
+export function stripStep(n: number): number {
+  const slots = slotsOf(doc, view.layout);
+  if (!slots.length) return view.activePage;
+  const cur = Math.max(0, slots.findIndex((sl) => sl.includes(view.activePage)));
+  return slots[THREE.MathUtils.clamp(cur + n, 0, slots.length - 1)][0];
+}
+/** Fita: opacidade das páginas pela distância da ativa (1 inteira, 0,35 metade na borda, 0 fora da vista). */
+const fade = new Map<string, number>();
+/** Arraste da fita em curso, em lugares (+ = fita anda para a direita). */
+let stripShift = 0;
+export function stripDrag(units: number) {
+  stripShift = units;
+  layoutPages();
+  for (const p of doc.pages) followPage(p.id);
+}
+/** Páginas inteiras de cada lado da ativa: tela comum 1; tela muito larga (dois monitores) 2; AR 2. */
+const stripHalf = () => (renderer.xr.isPresenting || camera.aspect >= 3 ? 2 : 1);
+
+function layoutPages() {
+  // No maço, a folha ativa fica na frente (senão a 1ª); as outras logo atrás, deslocadas, esmaecidas e sem texto (`buried`).
   // ponytail: ordem da pilha = ordem do documento; devolver uma página fora de sequência não a põe
   // exatamente à frente da antiga ativa (precisaria de ordem de pilha própria, separada do texto).
   const stack = view.layout === 'stack';
-  const slots = slotsOf(doc.pages.map((_, i) => i).filter((i) => !stack || !doc.pages[i].pose));
+  const slots = slotsOf(doc, view.layout);
   const count = slots.length;
   const front = Math.max(0, slots.findIndex((sl) => sl.includes(view.activePage)));
   const hOf = (sl: number[]) => Math.max(...sl.map((i) => pages.get(doc.pages[i].id)!.h));
   let cascadeY = 1.5;
   buried.clear();
+  fade.clear();
   slots.forEach((sl, si) => {
     const base = new THREE.Vector3();
     const rot = new THREE.Euler();
     if (stack) {
       const rel = (si - front + count) % Math.max(1, count);
       base.set(rel * 0.45, -rel * 0.15, -rel * 3.4);
-    } else if (view.layout === 'side' && renderer.xr.isPresenting) {
-      // AR: cilindro em volta de quem vê (centro = olhos, a ~1,3 m da página do meio), cada página virada
-      // para os olhos. Passo = largura + vão; arco máximo de 160° — com muitas páginas o raio cresce.
-      const offset = si - (count - 1) / 2;
-      const r = Math.max(ARC_R, (7.2 * (count - 1)) / THREE.MathUtils.degToRad(160));
-      const a = (offset * 7.2) / r;
-      base.set(r * Math.sin(a), 0, ARC_R - r * Math.cos(a));
-      rot.set(0, -a, 0);
     } else if (view.layout === 'side') {
-      const offset = si - (count - 1) / 2;
-      base.set(offset * 7.2, 0, -Math.abs(offset) * 1.1);
-      rot.set(0, -offset * 0.16, 0);
+      // Fita (ideia do PaperWM): a ativa no centro, as vizinhas pela metade nas bordas; rola para os lados.
+      // AR: arco de raio fixo em volta de quem vê (~1,3 m), cada página virada para os olhos.
+      const off = si - front + stripShift;
+      if (renderer.xr.isPresenting) {
+        const a = (off * 7.2) / ARC_R;
+        base.set(ARC_R * Math.sin(a), 0, ARC_R - ARC_R * Math.cos(a));
+        rot.set(0, -a, 0);
+      } else base.set(off * 7.2, 0, 0);
+      const d = Math.abs(off) - stripHalf();
+      const f = d <= 0.5 ? 1 : d <= 1.5 ? 0.35 : 0;
+      for (const i of sl) fade.set(doc.pages[i].id, f);
     } else {
       base.set(0, cascadeY, 0);
       cascadeY -= hOf(sl) + 0.8; // folha alongada empurra as de baixo
@@ -686,6 +711,13 @@ export function pageHandleAt(ray: THREE.Ray): string | null {
   return null;
 }
 export const pageView = (id: string) => pages.get(id);
+/** Página (qualquer parte da folha, fora as de trás do maço e as invisíveis da fita) atingida pelo raio, ou null. */
+export function pageAt(ray: THREE.Ray): string | null {
+  pageRaycaster.ray.copy(ray);
+  const live = [...pages].filter(([id]) => !buried.has(id) && (fade.get(id) ?? 1) > 0);
+  const hit = pageRaycaster.intersectObjects(live.map(([, pv]) => pv.mesh), false)[0];
+  return hit ? live.find(([, pv]) => pv.mesh === hit.object)![0] : null;
+}
 /** Z do plano da página do bloco: referência do "tamanho" no inspetor (tamanho 1 = no papel). */
 export const planeZ = (id: string) => (pages.get(blocks.get(id)?.node.pageId ?? '')?.target.z ?? 0) + FLOW.z;
 /** Texto ancorado da página acompanha o novo alvo dela (arraste levando o texto). */

@@ -34,6 +34,14 @@ export async function runXRSelfTest(remote: Remote) {
     const eye = content.localToWorld(new THREE.Vector3(0, 0, 16.25));
     const ds = store.doc.pages.map((pg) => content.localToWorld(pageView(pg.id)!.target.clone()).distanceTo(eye));
     check('Lado a Lado no AR: páginas à mesma distância (cilindro)', ds.length > 2 && Math.max(...ds) - Math.min(...ds) < 0.005 && Math.abs(ds[0] - 1.3) < 0.01, ds.map((d) => d.toFixed(3)).join(' '));
+    // Fita: alavanca para a direita gira uma página (a ativa vai para a seguinte).
+    const a0 = store.view.activePage;
+    await step(remote.dispatch('set_gamepad_state', { device: 'controller-right', axes: [{ index: 0, value: 1 }] }));
+    await wait(250);
+    await step(remote.dispatch('set_gamepad_state', { device: 'controller-right', axes: [{ index: 0, value: 0 }] }));
+    await wait(100);
+    check('Lado a Lado no AR: alavanca gira a fita uma página', store.view.activePage === a0 + 1, `pág ${a0 + 1} → ${store.view.activePage + 1}`);
+    store.setView({ activePage: a0 });
     store.setView({ layout: layout0 });
     for (let i = 0; i < 50 && store.doc.pages.some((pg) => pageView(pg.id)!.mesh.position.distanceTo(pageView(pg.id)!.target) > 0.05); i++) await wait(100);
     await wait(500); // blocos acompanham

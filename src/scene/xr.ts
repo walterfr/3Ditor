@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
 import { blockAt, cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
-import { aimRay, belowPage, drag, hover, pageView, relayout } from './view';
+import { aimRay, belowPage, drag, hover, pageView, relayout, stripStep } from './view';
 import { cancelEdit, commitEdit, isEditing, panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
 import { actions, setToast3D, store } from '../app';
 import { forXR } from '../ui/avisos';
@@ -17,6 +17,7 @@ const pulse = (gp: Gamepad | undefined | null, strength: number, ms: number) =>
 const buzz = (c: Ctrl, strength: number, ms: number) => pulse(c.userData.src?.gamepad, strength, ms);
 
 const pressed = new WeakMap<Gamepad, boolean[]>(); // estado anterior dos botões (borda de subida)
+const stickAt = new WeakMap<Gamepad, number>(); // alavanca inclinada desde (repete a cada 0,45 s)
 const hands: THREE.XRHandSpace[] = [];
 let palmUp = false;
 let bSince = 0; // quando o B começou a ser segurado (segurar 1 s pula o tutorial)
@@ -37,6 +38,12 @@ export function xrFrame() {
   for (const src of renderer.xr.getSession()?.inputSources ?? []) {
     const gp = src.gamepad;
     if (!gp) continue;
+    // Alavanca para os lados (eixo 2 no xr-standard) no Lado a Lado: a fita gira uma página.
+    const x = gp.axes[2] ?? 0;
+    if (store.view.layout === 'side' && Math.abs(x) > 0.7) {
+      const t = performance.now();
+      if (t - (stickAt.get(gp) ?? -1e9) > 450) { stickAt.set(gp, t); store.setView({ activePage: stripStep(Math.sign(x)) }); pulse(gp, 0.2, 10); }
+    } else if (Math.abs(x) < 0.3) stickAt.delete(gp);
     const before = pressed.get(gp) ?? [];
     const now = gp.buttons.map((b) => b.pressed);
     pressed.set(gp, now);

@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { aimRay, blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, peek, setPeek, shelfAt, startTrail, swapAt, updateDrop } from './view';
+import { aimRay, pageAt, stripDrag, stripStep, blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, peek, setPeek, shelfAt, startTrail, swapAt, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
 import { snapZ, syncSliders } from '../ui/hud';
 import { LEVELS } from '../model/levels';
@@ -54,6 +54,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   if (!hit) {
     if (!additive) actions.select([]);
     if (peek.hold) setPeek(null); // clique no vazio devolve a segurada
+    if (store.view.layout === 'side') startStrip(ray);
     return;
   }
   const id: string = hit.object.userData.id;
@@ -97,6 +98,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
 
 /** Leva o bloco (ou a página) agarrado para onde o raio cruza o plano de arraste. */
 export function dragTo(ray: THREE.Ray) {
+  if (strip) return dragStrip(ray);
   if (pageDrag.id) return dragPage(ray);
   const b = drag.id && blocks.get(drag.id);
   const p = new THREE.Vector3();
@@ -280,6 +282,7 @@ addEventListener('pointermove', (e) => {
   aimRay.ray = e.target === renderer.domElement ? aim(e).clone() : null;
   if (region.on) return moveRegion(e);
   if (pageDrag.id) return dragTo(aim(e));
+  if (strip) return dragTo(aim(e));
   const b = drag.id && blocks.get(drag.id);
   if (!b) { hover.id = e.target === renderer.domElement ? blockAt(aim(e)) : null; return; }
   if (!e.shiftKey) {
@@ -314,6 +317,7 @@ addEventListener('pointerup', (e) => {
 
 /** Desiste do arraste em curso: blocos voltam para onde estavam, sem commit. */
 export function cancelDrag() {
+  if (strip) { strip = null; controls.enabled = true; stripDrag(0); }
   if (pageDrag.id) {
     pushFront(false);
     pageView(pageDrag.id)?.target.copy(pageDrag.start);
@@ -326,8 +330,58 @@ export function cancelDrag() {
   controls.enabled = true;
 }
 
+// ---------- fita (Lado a Lado): arrastar no vazio na horizontal rola as páginas ----------
+// Medido em ângulo do raio (yaw), igual no mouse e no controle do Quest: um lugar = ângulo entre o centro da
+// página ativa e o da vizinha, visto do olho. Arraste mais vertical que horizontal fica com a câmera (PC).
+
+let strip: { yaw: number; pitch: number; per: number; on: boolean; ray: THREE.Ray; cam: THREE.Vector3; look: THREE.Vector3 } | null = null;
+let lastRay: THREE.Ray | undefined; // último raio do arraste da fita (para soltar no lugar certo)
+const yawOf = (r: THREE.Ray) => Math.atan2(r.direction.x, -r.direction.z);
+const pitchOf = (r: THREE.Ray) => Math.asin(THREE.MathUtils.clamp(r.direction.y, -1, 1));
+function startStrip(ray: THREE.Ray) {
+  const eye = ray.origin;
+  const a = content.localToWorld(new THREE.Vector3(0, 0, 0)).sub(eye);
+  const b = content.localToWorld(new THREE.Vector3(7.2, 0, 0)).sub(eye);
+  strip = { yaw: yawOf(ray), pitch: pitchOf(ray), per: a.angleTo(b) || 0.4, on: false, ray: ray.clone(), cam: camera.position.clone(), look: controls.target.clone() };
+  lastRay = ray.clone();
+}
+function dragStrip(ray: THREE.Ray) {
+  const s = strip!;
+  lastRay = ray.clone();
+  const dy = yawOf(ray) - s.yaw;
+  if (!s.on) {
+    if (Math.abs(pitchOf(ray) - s.pitch) > Math.abs(dy) && Math.abs(pitchOf(ray) - s.pitch) > 0.02) { strip = null; return; } // vertical: câmera
+    if (Math.abs(dy) < s.per * 0.06) return;
+    s.on = true;
+    controls.enabled = false;
+    // Desfaz o pouco que a câmera girou antes de saber que era a fita (sem amortecimento, update() zera o giro pendente).
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    camera.position.copy(s.cam);
+    controls.target.copy(s.look);
+  }
+  stripDrag(dy / s.per);
+}
+/** Solta a fita no lugar mais perto; clique sem arrastar numa página da borda a traz para o centro. */
+function releaseStrip(ray?: THREE.Ray) {
+  const s = strip!;
+  strip = null;
+  controls.enabled = true;
+  if (!s.on) {
+    const id = pageAt(s.ray);
+    const i = store.doc.pages.findIndex((p) => p.id === id);
+    if (i >= 0 && i !== store.view.activePage && !(ray && Math.abs(yawOf(ray) - s.yaw) > 0.02)) store.setView({ activePage: i });
+    return;
+  }
+  const n = -Math.round((ray ? yawOf(ray) - s.yaw : 0) / s.per);
+  stripDrag(0);
+  if (n) store.setView({ activePage: stripStep(n) });
+}
+
 /** Solta: um commit para todos os blocos arrastados (`discard` = excluí-los, também desfazível). */
 export function release(discard = false) {
+  if (strip) return releaseStrip(lastRay);
   if (pageDrag.id) return releasePage();
   if (!drag.id) return;
   const ids = [...drag.ids].filter((s) => blocks.has(s));
@@ -342,6 +396,20 @@ export function release(discard = false) {
   else if (drop) actions.place(ids, drop);
   else actions.moveTo(ids, (s) => ({ ...blocks.get(s)!.obj.position }), (s) => starts.get(s) ?? posOf(s));
 }
+
+// Fita: Shift + roda (ou rolagem horizontal do touchpad) anda uma página por "clique" da roda.
+let wheelAcc = 0;
+renderer.domElement.addEventListener('wheel', (e) => {
+  if (store.view.layout !== 'side' || drag.id) return;
+  const d = e.shiftKey ? e.deltaY || e.deltaX : Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0;
+  if (!d) return;
+  e.preventDefault();
+  e.stopImmediatePropagation(); // a roda não dá zoom na câmera
+  wheelAcc += d;
+  if (Math.abs(wheelAcc) < 60) return;
+  store.setView({ activePage: stripStep(Math.sign(wheelAcc)) });
+  wheelAcc = 0;
+}, { capture: true, passive: false });
 
 addEventListener('wheel', (e) => {
   const b = drag.id && blocks.get(drag.id);
@@ -366,6 +434,10 @@ addEventListener('keydown', (e) => {
   else if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? actions.redo() : actions.undo(); }
   else if (mod && e.code === 'KeyY') { e.preventDefault(); actions.redo(); }
   else if (mod) return;
+  else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && store.view.layout === 'side') {
+    e.preventDefault();
+    store.setView({ activePage: stripStep(e.key === 'ArrowLeft' ? -1 : 1) });
+  }
   else if (e.code === 'Space' && store.view.selection.length === 1) { e.preventDefault(); actions.split(); }
   else if ((e.key === 'Enter' || e.key === 'F2') && store.view.selection.length === 1) { e.preventDefault(); editInline(); }
   else if ((e.code === 'KeyW' || e.code === 'KeyQ') && hasSel) actions.nudgeZ(-0.35);

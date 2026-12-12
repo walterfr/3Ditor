@@ -6,7 +6,7 @@ import { ownerOf, pathOf } from '../model/path';
 import { FRAME_LABEL, FRAME_THEMES, type FrameTheme, type Layout, type View } from '../store/store';
 import { parseSave, serialize } from '../store/persistence';
 import { actions, download, posOf, store, toast } from '../app';
-import { blocks, drag, flowInfo, flyTo, overflow, planeZ, preview } from '../scene/view';
+import { blocks, drag, flowInfo, flyTo, overflow, planeZ, preview, slotsOf } from '../scene/view';
 import { importPdf } from './pdf';
 import { renderer } from '../scene/setup';
 
@@ -87,6 +87,7 @@ export function initHud() {
   on('btn-reset-page', actions.resetPage);
   on('btn-repaginate', actions.repaginate);
   flowInfo.onChange = renderFlow;
+  $('strip-map').onclick = (e) => { const p = (e.target as HTMLElement).dataset.p; if (p) store.setView({ activePage: +p }); };
 
   on('btn-cam-macro', () => fly([[0, 4.5, 23], [0, store.view.layout === 'cascade' ? -6 : 0, -2]], 'Ver Tudo'));
   on('btn-cam-reset', () => fly(CAMERA.stack, 'Resetar'));
@@ -221,6 +222,28 @@ function filterChip(key: string, text: string) {
   return b;
 }
 
+/** Mapa da fita: um traço por lugar (maço = 1); azul = ativa, claros = à vista. */
+let stripKey = '';
+function renderStripMap(doc: Doc, view: View) {
+  const map = $('strip-map');
+  const slots = view.layout === 'side' && !renderer.xr.isPresenting ? slotsOf(doc, 'side') : [];
+  map.style.display = slots.length > 1 ? 'flex' : 'none';
+  const front = slots.findIndex((sl) => sl.includes(view.activePage));
+  const key = `${front}|${slots.map((sl) => sl.map((i) => doc.pages[i].id).join(',')).join(';')}|${doc.pages.map((p) => p.title).join('|')}`;
+  if (key === stripKey) return;
+  stripKey = key;
+  const w = slots.length > 80 ? 'w-1.5' : 'w-2.5';
+  map.replaceChildren(...slots.map((sl, i) => {
+    const b = document.createElement('button');
+    b.dataset.p = String(sl[0]);
+    b.title = doc.pages[sl[0]].title.replace(/ · folha \d+\/\d+$/, '');
+    b.setAttribute('aria-label', b.title);
+    if (i === front) b.setAttribute('aria-current', 'page');
+    b.className = `${w} h-3.5 rounded-sm ${i === front ? 'bg-sky-400' : Math.abs(i - front) <= 1 ? 'bg-slate-400' : 'bg-slate-600 hover:bg-slate-500'}`;
+    return b;
+  }));
+}
+
 export function renderHud(doc: Doc, view: View) {
   // Chip ligado: borda e texto na cor do nível. Desligado (oculto): riscado e apagado.
   for (const chip of document.querySelectorAll<HTMLButtonElement>('#level-filter [data-filter]')) {
@@ -235,8 +258,9 @@ export function renderHud(doc: Doc, view: View) {
   }
 
   for (const mode of ['stack', 'side', 'cascade'] as const) $(`btn-layout-${mode}`).classList.toggle('active', view.layout === mode);
-  $('stack-controls').style.display = view.layout === 'stack' ? 'flex' : 'none';
+  $('stack-controls').style.display = view.layout !== 'cascade' ? 'flex' : 'none'; // ◀ ▶ folheiam a pilha e rolam a fita
   $('stack-page-indicator').textContent = `Pág ${view.activePage + 1}/${doc.pages.length}`;
+  renderStripMap(doc, view);
 
   const depth = $('btn-depth-focus');
   depth.classList.toggle('active', view.depthFocus);
