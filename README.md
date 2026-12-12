@@ -1,5 +1,28 @@
 # 3Ditor
 
+Editor de texto **espacial**: o texto vira blocos que você pega, quebra, junta e espalha em 3D — no PC (monitor grande ou dois monitores) ou no **Meta Quest** em realidade aumentada.
+
+**Abrir:** https://walterfr.github.io/3Ditor/ · **Manual completo:** [MANUAL.md](MANUAL.md)
+
+## O que dá para fazer
+
+- **Quebrar e reagrupar** o texto em 5 níveis: Parágrafo → Período → Palavra → Sílaba → Letra (Microscópio para descer abaixo do período).
+- **Reorganizar no espaço:** arrastar blocos em X, Y e Z (3 camadas por página), bater uma peça na outra para reencaixar, e gravar a posição como nova ordem do texto.
+- **Páginas em 3 layouts:** Empilhadas, Lado a Lado (fita rolável) e Cascata; prateleira lateral para espiar, segurar e trocar páginas.
+- **Importar** `.txt`, `.md` e **PDF** (com OCR em português para páginas escaneadas) — cada página do PDF vira uma página do app.
+- **Texto Montado** em tempo real, também numa janela separada (2º monitor); exporta Markdown.
+- **Meta Quest:** controle ou mãos, painel dentro da cena, gestos (pinça dupla quebra, lixeira exclui, duas mãos reagrupam), teclado e ditado do sistema.
+- Ditado por voz, desfazer ilimitado, salvamento automático, tutorial de 6 passos e sons nos gestos.
+
+## Rodar localmente
+
+```powershell
+npm install
+npm run dev
+```
+
+Testes: `npm test` · AR emulado: `npm run test:xr` · detalhes em [MANUAL.md § Para desenvolvedores](MANUAL.md#14-para-desenvolvedores).
+
 ## Apoie o projeto
 
 Se este projeto te ajudou, considere apoiar o desenvolvimento — qualquer contribuição ajuda a manter e melhorar o projeto:
