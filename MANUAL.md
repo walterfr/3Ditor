@@ -19,7 +19,7 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 11. [Meta Quest (realidade aumentada)](#11-meta-quest-realidade-aumentada)
 12. [Tutorial, sons e avisos](#12-tutorial-sons-e-avisos)
 13. [Atalhos de teclado](#13-atalhos-de-teclado)
-14. [Para desenvolvedores](#14-para-desenvolvedores)
+14. [Para desenvolvedores](#14-para-desenvolvedores) · [Como contribuir](CONTRIBUTING.md)
 
 ---
 
@@ -35,7 +35,10 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 
 ## 2. Tela do PC
 
-- **Barra de cima, linha 1:** layouts (Empilhadas / Lado a Lado / Cascata), navegação de páginas (◀ Pág n/N ▶, ↺ Restaurar, ⤵ Repaginar) e, à direita, o **filtro por nível**.
+- **Barra de cima, linha 1:**
+  - layouts (Empilhadas / Lado a Lado / Cascata);
+  - navegação de páginas: ◀ Pág n/N ▶, ↺ Restaurar e ⤵ Repaginar (some na Cascata);
+  - à direita, o **filtro por nível**.
 - **Barra de cima, linha 2:**
   - câmera: ◀ ▶ histórico, Ver Tudo, Focar, Resetar;
   - aparência: Foco Z, AR Claro / Espaço Escuro, Moldura, Rótulos;
@@ -94,12 +97,16 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 
 ## 6. Criar, editar, ditar e excluir
 
-- **+ Novo Bloco:** abre uma janela com duas opções:
+- **+ Novo Bloco:** abre a janela "Novo Bloco / Colar Texto", com duas opções:
   - **Bloco flutuante no espaço**;
   - **Criar nova página** (separa parágrafos por linha vazia).
 
-  Enter confirma; Shift+Enter quebra a linha.
-- **Editar:** **Enter** ou **F2** abre a edição rápida no próprio bloco; **✎ Editar** abre a janela. Esc cancela.
+  Clique em **Confirmar** para criar (na janela, Enter só quebra a linha).
+- **Edição rápida:** **Enter** ou **F2** com um bloco selecionado. O bloco voa para o centro da tela e vira um campo de texto:
+  - **Enter** confirma e **Shift+Enter** quebra a linha;
+  - **Esc** cancela;
+  - clicar fora também confirma.
+- **✎ Editar:** abre o texto do bloco na janela.
 - **🎤 Ditar** (Chrome, pt-BR): cada frase vira um bloco novo na página ativa, ou entra no campo em edição, na posição do cursor. No Chrome, o áudio é reconhecido nos servidores do Google.
 - **Excluir:** **✕ Excluir**, **Delete** ou **Backspace**. No Quest, também soltando o bloco na lixeira, abaixo da página.
 
@@ -149,7 +156,7 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 
 - **Filtro por nível** (chips coloridos):
   - clique liga ou desliga um nível;
-  - **clique direito** mostra só aquele nível;
+  - **clique direito** mostra só aquele nível (para voltar, clique nos chips apagados);
   - **Só soltos** mostra só os blocos fora das páginas.
 
   Os níveis ocultos viram fantasmas, sem clique.
@@ -166,7 +173,7 @@ Editor de texto espacial: o texto vira blocos que você pega, quebra, junta e es
 
 ## 11. Meta Quest (realidade aumentada)
 
-Abra o site no navegador do Quest e toque em **Entrar em AR**. As páginas aparecem a ~1,3 m à sua frente, com cerca de 51 × 64 cm cada.
+Abra o site no navegador do Quest e toque em **Entrar em AR**. No PC, sem óculos, esse botão fica desativado. As páginas aparecem a ~1,3 m à sua frente, com cerca de 51 × 64 cm cada.
 
 **Entrada:** controle (raio + gatilho), mãos (pinça) ou toque — tudo funciona igual ao mouse.
 
@@ -205,7 +212,7 @@ Abra o site no navegador do Quest e toque em **Entrar em AR**. As páginas apare
 | Tecla | Ação |
 |---|---|
 | Clique duplo / **Espaço** | Quebrar (período: Microscópio) |
-| **Enter** / **F2** | Editar o bloco (Esc cancela) |
+| **Enter** / **F2** | Editar o bloco (na edição: Enter confirma, Shift+Enter quebra a linha, Esc cancela) |
 | **Esc** | Sair do Microscópio · devolver página espiada/segurada · cancelar seleção por região · pular tutorial |
 | **Shift + clique** | Somar à seleção |
 | **Alt + arrastar no vazio** | Seleção por retângulo |
@@ -240,3 +247,4 @@ npm run test:xr    # autoteste AR num Quest 3 emulado
   - `src/ui`: painéis HTML.
 - Parâmetros de endereço: `?xr-emulador` (Quest emulado) e `?stress` (mede o custo do documento quebrado até letras).
 - Publicação: cada push na `main` publica no GitHub Pages.
+- Quer contribuir? Veja [CONTRIBUTING.md](CONTRIBUTING.md).

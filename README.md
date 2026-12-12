@@ -23,6 +23,14 @@ npm run dev
 
 Testes: `npm test` · AR emulado: `npm run test:xr` · detalhes em [MANUAL.md § Para desenvolvedores](MANUAL.md#14-para-desenvolvedores).
 
+## Como contribuir
+
+Testes, relatos de bug, ideias e código são bem-vindos — principalmente de quem tem um **Meta Quest**.
+
+- **Testou?** Conte o que achou em [Issues](https://github.com/walterfr/3Ditor/issues) (o que confundiu, o que faltou, o que funcionou).
+- **Achou um bug?** Abra uma issue com os passos para repetir e onde foi (PC/navegador ou Quest).
+- **Quer programar?** Leia o [CONTRIBUTING.md](CONTRIBUTING.md): ambiente, testes, estilo de commit e o que um PR precisa ter.
+
 ## Apoie o projeto
 
 Se este projeto te ajudou, considere apoiar o desenvolvimento — qualquer contribuição ajuda a manter e melhorar o projeto:

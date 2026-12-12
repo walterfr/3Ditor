@@ -50,6 +50,7 @@ export function editInline() {
 }
 
 function fieldOn(id: string, b: NonNullable<ReturnType<typeof blocks.get>>) {
+  if (!store.doc.nodes[id] || blocks.get(id) !== b) return closeStage(); // bloco quebrado/excluído durante o voo
   const { w, h } = b.card.size;
   const k = b.obj.scale.x;
   const corner = (dx: number, dy: number) => {
