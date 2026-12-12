@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fitScale, fullText, importSections, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, toMarkdown, vec, visibleIds,
+  anchor, applySpatialOrder, collapse, createDoc, editText, expand, fitScale, fullText, importSections, importText, joinLines, parseText, merge, moveTo, paginate, pieceCount, place, regroup, remove, movePage, repaginate, resetPage, restorePage, snapTo, spatialMismatch, split, swapShelf, toMarkdown, vec, visibleIds,
   type Doc, type Result,
 } from './doc';
 import { parseSave, serialize } from '../store/persistence';
@@ -354,5 +354,20 @@ describe('PDF: 1 página do PDF = 1 página do app', () => {
     importSections(doc, sec, 'a.pdf', 'menor');
     const back = parseSave(serialize(doc, DEFAULT_VIEW)).doc;
     expect(back.pages.map((p) => [!!p.stack, p.k ?? 1])).toEqual(doc.pages.map((p) => [!!p.stack, p.k ?? 1]));
+  });
+});
+
+describe('prateleira viva: trocar', () => {
+  it('a da prateleira volta ao layout e a da frente fica no lugar dela; sem prateleira ou frente fora do lugar = erro', () => {
+    const doc = createDoc();
+    const [a, b, c] = doc.pages;
+    movePage(doc, b.id, 'shelf', true, () => vec());
+    movePage(doc, c.id, 'shelf', true, () => vec());
+    const slot = (c.pose as { shelf: number }).shelf;
+    expect('error' in swapShelf(doc, c.id, a.id)).toBe(false);
+    expect(c.pose).toBeUndefined();
+    expect(a.pose).toEqual({ shelf: slot });
+    expect('error' in swapShelf(doc, c.id, b.id)).toBe(true); // c já não está na prateleira
+    expect('error' in swapShelf(doc, b.id, a.id)).toBe(true); // a frente (a) está fora do lugar
   });
 });

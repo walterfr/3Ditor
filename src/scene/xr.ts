@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import { content, renderer, setHelpersVisible } from './setup';
 import { blockAt, cancelDrag, dragTo, grab, isPageDrag, leavePageText, release } from './interaction';
-import { belowPage, drag, hover, pageView, relayout } from './view';
+import { aimRay, belowPage, drag, hover, pageView, relayout } from './view';
 import { cancelEdit, commitEdit, isEditing, panelPress, setPanelVisible, setTrash, showNote, startEdit, togglePanelMode } from './xr-panel';
 import { actions, setToast3D, store } from '../app';
 import { forXR } from '../ui/avisos';
@@ -142,6 +142,7 @@ export async function initXR() {
     });
     controller.addEventListener('move', () => {
       if (!held) { // raio parado sobre um bloco = fio fraco (cada controle só apaga o que ele mesmo acendeu)
+        aimRay.ray = ray().clone(); // e sobre uma página da prateleira = espiar
         const id = blockAt(ray());
         if (id) { hover.id = id; hoverBy = controller; } else if (hoverBy === controller) hover.id = null;
       }

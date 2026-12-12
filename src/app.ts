@@ -1,6 +1,6 @@
 // Instância do store + ações de alto nível usadas por botões e atalhos.
 import {
-  addBlock, addPage, anchor, applySpatialOrder, collapse, createDoc, expand, editText, merge, movePage, moveTo, place, regroup, remove, repaginate, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
+  addBlock, addPage, anchor, applySpatialOrder, collapse, createDoc, expand, editText, merge, movePage, moveTo, place, regroup, remove, repaginate, swapShelf, resetPage, restorePage, importText, snapTo, split, vec, visibleIds,
   type Doc, type Result, type Vec3,
 } from './model/doc';
 import { createStore, DEFAULT_VIEW } from './store/store';
@@ -113,6 +113,11 @@ export const actions = {
   /** Devolve a página ao layout como a da frente: a que estava à frente fica logo atrás (na pilha). */
   dockPage: (id: string) => {
     const r = run((d) => restorePage(d, id));
+    if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
+  },
+  /** Página da prateleira (espiada) vira a da frente; a da frente vai para o lugar dela na prateleira. */
+  swapPage: (id: string) => {
+    const r = run((d) => swapShelf(d, id, store.doc.pages[store.view.activePage]?.id ?? ''));
     if (!('error' in r)) store.setView({ activePage: store.doc.pages.findIndex((p) => p.id === id) });
   },
   resetPage: () => run((d) => resetPage(d, store.view.activePage)),

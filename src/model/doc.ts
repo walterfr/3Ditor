@@ -315,6 +315,17 @@ export function movePage(doc: Doc, pageId: string, pose: { pos: Vec3 } | 'shelf'
   return { select: [], msg: `${pose === 'shelf' ? 'Página na prateleira' : 'Página movida'}${keepText ? '' : ' (texto ficou no ar)'}. Dois cliques no título a devolvem.` };
 }
 
+/** Troca uma página da prateleira com a da frente: a da prateleira volta ao layout, a da frente fica no lugar dela na prateleira. */
+export function swapShelf(doc: Doc, shelfId: string, frontId: string): Result {
+  const s = doc.pages.find((p) => p.id === shelfId);
+  const f = doc.pages.find((p) => p.id === frontId);
+  if (!s?.pose || !('shelf' in s.pose) || !f || f === s) return { error: 'Nada para trocar.' };
+  if (f.pose) return { error: 'A página da frente está fora do lugar: devolva-a antes de trocar.' };
+  f.pose = { shelf: s.pose.shelf };
+  delete s.pose;
+  return { select: [], msg: `"${s.title}" na frente; "${f.title}" na prateleira. Ctrl+Z desfaz.` };
+}
+
 /** Devolve a página ao layout (pilha / lado a lado / cascata). */
 export function restorePage(doc: Doc, pageId: string): Result {
   const page = doc.pages.find((p) => p.id === pageId);

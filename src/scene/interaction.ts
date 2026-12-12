@@ -1,7 +1,7 @@
 // Mouse/toque e teclado. Arraste mexe só no mesh; ao soltar vira um commit (uma entrada de Undo).
 import * as THREE from 'three';
 import { camera, content, controls, renderer } from './setup';
-import { blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, startTrail, updateDrop } from './view';
+import { aimRay, blocks, clearSnap, drag, followPage, hitTargets, hover, pageHandleAt, pageView, peek, setPeek, shelfAt, startTrail, swapAt, updateDrop } from './view';
 import { actions, posOf, store } from '../app';
 import { snapZ, syncSliders } from '../ui/hud';
 import { LEVELS } from '../model/levels';
@@ -40,6 +40,12 @@ export function blockAt(ray: THREE.Ray): string | null {
  * Dois toques rápidos = Quebrar (bloco) / devolver ao layout (página). `leaveText`: a página sai sem o texto.
  */
 export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
+  // Prateleira viva: ⇄ troca; clique na espiada a segura; com uma segurada, clique em outra da prateleira a devolve.
+  const swap = swapAt(ray);
+  if (swap) { setPeek(null, false, true); return actions.swapPage(swap); }
+  const shelf = shelfAt(ray);
+  if (peek.id && !peek.hold && shelf === peek.id) return setPeek(peek.id, true);
+  if (peek.hold && shelf && shelf !== peek.id) return setPeek(null);
   raycaster.ray.copy(ray);
   const hit = raycaster.intersectObjects(hitTargets(), false)[0];
   const sel = store.view.selection;
@@ -47,6 +53,7 @@ export function grab(ray: THREE.Ray, additive = false, leaveText = false) {
   if (page) return grabPage(page, !leaveText);
   if (!hit) {
     if (!additive) actions.select([]);
+    if (peek.hold) setPeek(null); // clique no vazio devolve a segurada
     return;
   }
   const id: string = hit.object.userData.id;
@@ -262,12 +269,15 @@ function endRegion(apply: boolean) {
 renderer.domElement.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   const ray = aim(e);
+  const shelf = e.altKey && !pageHandleAt(ray) ? shelfAt(ray) : null;
+  if (shelf) { setPeek(null, false, true); return actions.swapPage(shelf); } // Alt+clique numa página da prateleira = trocar com a da frente
   if (e.altKey && !blockAt(ray) && (store.view.microscope || !pageHandleAt(ray))) return startRegion(e);
   grab(ray, e.shiftKey, e.altKey);
   startY = e.clientY;
 });
 
 addEventListener('pointermove', (e) => {
+  aimRay.ray = e.target === renderer.domElement ? aim(e).clone() : null;
   if (region.on) return moveRegion(e);
   if (pageDrag.id) return dragTo(aim(e));
   const b = drag.id && blocks.get(drag.id);
@@ -352,6 +362,7 @@ addEventListener('keydown', (e) => {
 
   if (e.key === 'Escape' && region.on) endRegion(false);
   else if (e.key === 'Escape' && store.view.microscope) actions.exitMicroscope();
+  else if (e.key === 'Escape' && peek.id) setPeek(null);
   else if (mod && e.code === 'KeyZ') { e.preventDefault(); e.shiftKey ? actions.redo() : actions.undo(); }
   else if (mod && e.code === 'KeyY') { e.preventDefault(); actions.redo(); }
   else if (mod) return;

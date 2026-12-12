@@ -592,8 +592,83 @@ function layoutPages() {
     if ('pos' in p.pose) pv.target.set(p.pose.pos.x, p.pose.pos.y, p.pose.pos.z);
     else pv.scale = SHELF_SCALE;
   }
+  // Prateleira viva: a espiada sai em tamanho normal por cima do próprio lugar (o ponteiro continua sobre ela);
+  // a segurada fica ao lado da página da frente.
+  if (peek.id && !isShelved(peek.id)) Object.assign(peek, { id: null, hold: false });
+  const pk = peek.id ? pages.get(peek.id) : undefined;
+  const fr = pages.get(doc.pages[view.activePage]?.id ?? '');
+  if (pk && peek.hold && fr && fr !== pk) pk.target.set(fr.target.x - 6.7, fr.target.y, fr.target.z + 0.6);
+  else if (pk) pk.target.set(shelfX + 2.6, pk.target.y - PAGE_H / 2 * (1 - SHELF_SCALE), 1); // topo alinhado com o da miniatura
+  if (pk) pk.scale = 1;
+  swapBtn.visible = !!pk;
+  if (pk && swapBtn.parent !== pk.mesh) pk.mesh.add(swapBtn);
+  if (pk) swapBtn.position.set(0, bottomOf(pk) + 0.45, 0.05);
 }
 const SHELF_SCALE = 0.6;
+
+// ---------- prateleira viva (ideias do OwlhTuck): espiar, segurar, trocar ----------
+// Ponteiro (mouse ou raio do controle) parado ~0,4 s sobre uma página da prateleira → ela sai por cima (espiar);
+// saiu dela por 0,3 s → volta. Clique nela → fica ao lado da da frente (segurar). Botão ⇄ = trocar com a da frente.
+
+/** Página da prateleira espiada ou segurada (`hold`): estado de visualização, fora do documento e do Desfazer. */
+export const peek = { id: null as string | null, hold: false };
+/** Último raio do ponteiro (mouse ou controle do Quest); null = fora da cena. */
+export const aimRay = { ray: null as THREE.Ray | null };
+const DWELL = 400; // ms parado sobre a página da prateleira para espiar
+const GRACE = 300; // ms fora dela para voltar
+let cand = { id: '', t: 0 };
+let away = 0;
+let mute = false; // depois de trocar: a que foi para a prateleira fica sob o ponteiro e não deve sair de novo na hora
+const isShelved = (id: string) => { const p = doc.pages.find((x) => x.id === id); return !!p?.pose && 'shelf' in p.pose; };
+const swapTag = createLabelTexture('⇄ Trocar com a da frente', '#38bdf8');
+const swapBtn = new THREE.Mesh(new THREE.PlaneGeometry(0.42 * swapTag.aspect, 0.42), new THREE.MeshBasicMaterial({ map: swapTag.texture, transparent: true, depthTest: false }));
+swapBtn.renderOrder = 6;
+swapBtn.visible = false;
+
+/** Página da prateleira atingida pelo raio (a mais próxima; inclui a espiada/segurada), ou null. */
+export function shelfAt(ray: THREE.Ray): string | null {
+  pageRaycaster.ray.copy(ray);
+  const shelved = [...pages].filter(([id]) => isShelved(id));
+  const hit = pageRaycaster.intersectObjects(shelved.map(([, pv]) => pv.mesh), false)[0];
+  return hit ? shelved.find(([, pv]) => pv.mesh === hit.object)![0] : null;
+}
+/** O raio aperta o botão ⇄ da página espiada: devolve o id dela. */
+export function swapAt(ray: THREE.Ray): string | null {
+  if (!swapBtn.visible || !peek.id) return null;
+  pageRaycaster.ray.copy(ray);
+  return pageRaycaster.intersectObject(swapBtn, false).length ? peek.id : null;
+}
+/** `quiet`: só volta a espiar depois que o ponteiro sair da prateleira. */
+export function setPeek(id: string | null, hold = false, quiet = false) {
+  mute = quiet;
+  if (peek.id === id && peek.hold === hold) return;
+  const old = peek.id;
+  Object.assign(peek, { id, hold });
+  cand.id = '';
+  away = 0;
+  layoutPages();
+  for (const p of new Set([old, id])) {
+    if (!p) continue;
+    followPage(p);
+    for (const b of blocks.values()) if (b.node.anchored && b.node.pageId === p) b.obj.scale.setScalar((pages.get(p)?.scale ?? 1) * kOf(p));
+  }
+}
+/** A cada quadro: espera o ponteiro parar sobre uma página da prateleira; devolve a espiada quando ele sai. */
+function peekTick() {
+  if (drag.id || !doc) return;
+  const ray = aimRay.ray;
+  const id = ray ? shelfAt(ray) : null;
+  if (mute) { mute = !!id; return; }
+  const now = performance.now();
+  if (peek.id && !peek.hold) {
+    if (id === peek.id) away = 0;
+    else if (!away) away = now;
+    else if (now - away > GRACE) setPeek(null);
+  }
+  if (peek.hold || !id || id === peek.id) { cand.id = ''; return; }
+  if (cand.id !== id) cand = { id, t: now };
+  else if (now - cand.t > DWELL) setPeek(id);
+}
 const ARC_R = 16.25; // raio do arco no AR, em unidades de página (1,3 m na escala 0,08 de xr.ts)
 const shelfOf = (p: Doc['pages'][number]) => (p.pose && 'shelf' in p.pose ? p.pose.shelf : 0);
 
@@ -623,6 +698,7 @@ export function followPage(id: string) {
 }
 
 export function tick() {
+  peekTick();
   const key = `${cardLayoutVersion}|${drag.moved}|${dropKey}`;
   if (doc && key !== flowKey) {
     flowKey = key;
